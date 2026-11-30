@@ -27,7 +27,7 @@ const emit = defineEmits<{
 const carouselPosition = ref(0);
 const activeProducts = computed(() => props.activity.result?.products.length
     ? props.activity.result.products
-    : props.activity.result?.recommendations ?? []);
+    : props.activity.groupId ? [] : props.activity.result?.recommendations ?? []);
 const visibleProducts = computed(() => activeProducts.value.slice(carouselPosition.value, carouselPosition.value + 4));
 
 watch(() => activeProducts.value.length, length => {
@@ -52,6 +52,10 @@ function formatFacetName(key: string, displayName?: string | null) {
 }
 
 function title() {
+    if (props.activity.title) {
+        return props.activity.title;
+    }
+
     const resultCount = props.activity.result?.products.length ?? 0;
     const term = props.activity.searchTerm.trim();
     return term ? `${resultCount} results for “${term}”` : `${resultCount} products for you`;
@@ -129,9 +133,9 @@ function title() {
 
     <div
       v-if="visibleProducts.length"
-      class="relative p-4 sm:p-5"
+      class="relative p-3"
     >
-      <div class="grid grid-cols-2 gap-2 lg:grid-cols-3 xl:grid-cols-4 xl:gap-6">
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <ConversationalSearchProductTile
           v-for="product in visibleProducts"
           :key="product.id"
