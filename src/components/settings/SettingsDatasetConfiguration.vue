@@ -15,6 +15,7 @@
 
       <template #actions>
         <button
+          class="brand-action"
           :disabled="!isDirty"
           :class="!isDirty ? 'cursor-not-allowed opacity-60' : ''"
           @click="saveChanges"
@@ -102,6 +103,34 @@
           </div>
         </div>
       </div>
+
+      <div class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <h3 class="mb-4 text-base font-semibold text-slate-900">
+          Placeholder images
+        </h3>
+        <div class="grid gap-5 xl:grid-cols-2">
+          <InputText
+            id="product-placeholder-image-url"
+            v-model="editableDataset.productPlaceholderImageUrl"
+            label="Product placeholder image URL"
+            help="Used when a product or variant image is unavailable. Leave blank to use the default."
+          />
+          <InputText
+            id="category-placeholder-image-url"
+            v-model="editableDataset.categoryPlaceholderImageUrl"
+            label="Category placeholder image URL"
+            help="Used when a category image is unavailable. Leave blank to use the default."
+          />
+        </div>
+      </div>
+    </SettingsAccordionSection>
+
+    <SettingsAccordionSection
+      title="Branding"
+      :open="openSections.branding"
+      @toggle="toggleSection('branding')"
+    >
+      <SettingsDatasetBranding v-model="editableDataset.branding" />
     </SettingsAccordionSection>
 
     <SettingsAccordionSection
@@ -116,6 +145,28 @@
       </template>
 
       <div class="space-y-4">
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <h3 class="mb-4 text-base font-semibold text-slate-900">
+            Stock availability
+          </h3>
+          <div class="grid gap-5 xl:grid-cols-2">
+            <InputText
+              id="store-quantity-data-key"
+              v-model="editableDataset.storeQuantityDataKey"
+              label="Stock data key"
+              help="Use a Boolean, a number, or an Object of counts by store ID. Leave blank to hide stock availability."
+              spellcheck="false"
+            />
+            <InputText
+              id="store-name-data-key"
+              v-model="editableDataset.storeNameDataKey"
+              label="Store name data key"
+              help="Optional for stock Objects. Names must use the same store IDs. Leave blank to display the IDs."
+              spellcheck="false"
+            />
+          </div>
+        </div>
+
         <template
           v-for="feature in featureFields"
           :key="feature.key"
@@ -133,26 +184,32 @@
           </div>
         </template>
 
-        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <h3 class="mb-4 text-base font-semibold text-slate-900">
-            Variant Request Settings
+        <section
+          aria-labelledby="variant-settings-heading"
+          class="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4"
+        >
+          <h3
+            id="variant-settings-heading"
+            class="text-sm font-semibold text-slate-900"
+          >
+            Variants
           </h3>
 
-          <div
-            class="grid gap-5 xl:grid-cols-2"
-          >
+          <div class="grid gap-x-5 gap-y-4 xl:grid-cols-2">
             <InputText
+              id="max-variants-per-product"
               :model-value="editableDataset.maxVariantsPerProduct ?? defaultMaxVariantsPerProduct"
               label="Max variants per product"
-              help="Defaults to 1 and applies everywhere VariantRequestSettings is used."
+              help="Defaults to 1 for requests that use this setting."
               type="number"
               min="1"
               step="1"
-              class="block w-full rounded-md border border-slate-300 bg-white px-4 py-3 text-slate-900 shadow-xs transition focus:border-brand-500 focus:outline-hidden focus:ring-2 focus:ring-brand-200"
+              class="block w-full rounded-md border border-slate-300 bg-white px-4 py-3 text-slate-900 shadow-xs transition focus:border-brand-link focus:outline-hidden focus:ring-2 focus:ring-brand-focus-ring"
               @update:model-value="editableDataset.maxVariantsPerProduct = Number($event)"
             />
 
             <InputSelect
+              id="variant-sorting"
               v-model="editableDataset.variantRequestSorting"
               label="Variant sorting"
               help="Controls how variants are sorted in product search responses."
@@ -164,18 +221,42 @@
                 By relevance
               </option>
             </InputSelect>
-          </div>
-        </div>
 
-        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <InputText
-            :model-value="editableDataset.recommendationsMinutesAgo"
-            label="Recommendations lookback in minutes"
-            help="Default is 20160 minutes, equivalent to 14 days."
-            type="text"
-            @update:model-value="editableDataset.recommendationsMinutesAgo = Number($event)"
-          />
-        </div>
+            <FormTags
+              :model-value="editableDataset.variantDimensionKeys ?? []"
+              label="Additional variant data keys"
+              placeholder="Add a variant data key and press Enter"
+              help="Product pages always use variant specifications. Add case-sensitive variant data keys in the order they should appear after the specifications."
+              class="xl:col-span-2"
+              :min-items="0"
+              case-sensitive
+              @update:model-value="editableDataset.variantDimensionKeys = $event"
+            />
+          </div>
+        </section>
+
+        <section
+          aria-labelledby="recommendation-settings-heading"
+          class="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4"
+        >
+          <h3
+            id="recommendation-settings-heading"
+            class="text-sm font-semibold text-slate-900"
+          >
+            Recommendations
+          </h3>
+
+          <div class="grid gap-x-5 gap-y-4 xl:grid-cols-2">
+            <InputText
+              id="recommendations-lookback"
+              :model-value="editableDataset.recommendationsMinutesAgo"
+              label="Lookback (minutes)"
+              help="Defaults to 14 days (20,160 minutes)."
+              type="text"
+              @update:model-value="editableDataset.recommendationsMinutesAgo = Number($event)"
+            />
+          </div>
+        </section>
       </div>
     </SettingsAccordionSection>
 
@@ -200,6 +281,7 @@ import type { DatasetBooleanKey } from '@/helpers/datasetFeatures';
 import Personalization from '@/components/Personalization.vue';
 import SecretInput from '@/components/SecretInput.vue';
 import SettingsAccordionSection from '@/components/settings/SettingsAccordionSection.vue';
+import SettingsDatasetBranding from '@/components/settings/SettingsDatasetBranding.vue';
 import SettingsStickyActions from '@/components/settings/SettingsStickyActions.vue';
 import { useDatasetConfigurationForm } from '@/composables/useDatasetConfigurationForm';
 import { defaultMaxVariantsPerProduct } from '@/helpers/productSearchRequest';

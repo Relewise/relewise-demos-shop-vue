@@ -4,25 +4,46 @@
     class="container entity-page mx-auto px-2 lg:p-0"
   >
     <div
-      v-if="product"
+      v-if="loadFailed"
+      class="my-4 flex flex-wrap items-center gap-3"
+    >
+      <p
+        class="text-sm text-red-700"
+        role="status"
+      >
+        {{ variantId ? 'This variant could not be loaded.' : 'Product unavailable.' }}
+      </p>
+      <button
+        type="button"
+        class="outline"
+        @click="retryAttempt++"
+      >
+        Retry
+      </button>
+    </div>
+    <div
+      v-if="product || variants.length"
       class="mb-16"
     >
       <Breadcrumb
-        v-if="breadcrumb"
+        v-if="product && breadcrumb"
         :breadcrumb="breadcrumb"
         :product="product"
       />
 
       <div class="flex flex-wrap xl:flex-nowrap gap-8 xl:gap-20 mt-3">
-        <div class="relative flex overflow-hidden w-full xl:w-1/2 justify-center items-center">
+        <div
+          v-if="product"
+          class="relative flex overflow-hidden w-full xl:w-1/2 justify-center items-center"
+        >
           <Image
             :entity="product"
             class="!h-[300px] xl:!h-[600px] !w-auto"
           />
         </div>
 
-        <div class="bg-white w-full xl:w-1/2 relative">
-          <div>
+        <div class="bg-white w-full xl:ml-auto xl:w-1/2 relative">
+          <div v-if="product">
             <div
               class="flex items-center gap-2 mb-1"
               :class="product.brand ? 'justify-between' : 'items-end'"
@@ -41,6 +62,12 @@
             <h1 class="text-4xl mb-4 font-semibold">
               {{ product.displayName }}
             </h1>
+            <p
+              v-if="hasVariantDimensions && variantId && product.variant?.variantId === variantId && product.variant?.displayName !== product.displayName"
+              class="mb-3 text-slate-600"
+            >
+              {{ product.variant?.displayName }}
+            </p>
 
             <div
               v-if="product.data && ((product.data.description && product.data.description.value) || (product.data.Description && product.data.Description.value))"
@@ -50,13 +77,17 @@
               </p>
             </div>
           </div>
-          <div v-if="product.allVariants">
-            <ProductVariants
-              :product="product"
-              :selected-variant-id="variantId ?? undefined"
-            />
-          </div>
-          <div class="mt-6">
+          <ProductVariants
+            v-if="variants.length"
+            :product-id="productId"
+            :selection="variantSelection"
+            :show-variant-names="hasVariantDimensions"
+            :selected-variant-id="variantId ?? undefined"
+          />
+          <div
+            v-if="product"
+            class="mt-6"
+          >
             <div class="mb-2 flex gap-2">
               <span
                 v-if="product.salesPrice !== product.listPrice"
@@ -85,19 +116,88 @@
             </div>
           </div>
 
-          <div class="text-left mt-5">
+          <div
+            v-if="product"
+            class="text-left mt-5"
+          >
             <button
-              class="w-full text-lg bg-slate-900 transition-transform duration-300 hover:bg-slate-700"
+              class="shop-cart-action w-full text-lg transition-transform duration-300 disabled:cursor-not-allowed disabled:opacity-50"
               :class="buttonClass"
+              :disabled="!canAddToBasket"
               @click="addToBasket"
             >
               Add to cart
             </button>
           </div>
 
-          <div class="mt-5">
+          <section
+            v-if="availability"
+            aria-labelledby="store-availability-heading"
+            class="mt-5 rounded-lg border border-slate-200 p-4"
+          >
+            <h2
+              id="store-availability-heading"
+              class="text-lg font-semibold"
+            >
+              {{ availability.kind === 'stores' || (availability.kind === 'unavailable' && availability.byStore) ? 'Store availability' : 'Stock availability' }}
+            </h2>
+            <dl
+              v-if="availability.kind === 'stores'"
+              class="mt-1 divide-y divide-slate-100 text-sm"
+            >
+              <div
+                v-for="store in availability.stores"
+                :key="store.id"
+                class="flex items-baseline justify-between gap-4 py-2"
+              >
+                <dt>{{ store.name }}</dt>
+                <dd
+                  class="text-right"
+                  :class="(store.quantity ?? 0) > 0 ? 'font-medium text-emerald-700' : 'text-slate-600'"
+                >
+                  <template v-if="store.quantity === undefined">
+                    Stock unknown
+                  </template>
+                  <template v-else-if="store.quantity <= 0">
+                    Out of stock
+                  </template>
+                  <template v-else>
+                    {{ store.quantity }} in stock
+                  </template>
+                </dd>
+              </div>
+            </dl>
+            <p
+              v-else-if="availability.kind === 'summary'"
+              class="mt-2 flex items-center gap-2 text-sm font-medium"
+              :class="availability.inStock ? 'text-emerald-700' : 'text-slate-600'"
+            >
+              <CheckCircleIcon
+                v-if="availability.inStock"
+                class="size-5"
+                aria-hidden="true"
+              />
+              <XCircleIcon
+                v-else
+                class="size-5"
+                aria-hidden="true"
+              />
+              {{ availability.inStock ? (availability.quantity === undefined ? 'In stock' : `${availability.quantity} in stock`) : 'Out of stock' }}
+            </p>
+            <p
+              v-else
+              class="mt-2 text-sm text-slate-600"
+            >
+              {{ availability.byStore ? 'Store stock information is unavailable.' : 'Stock information is unavailable.' }}
+            </p>
+          </section>
+
+          <div
+            v-if="product"
+            class="mt-5"
+          >
             <h3 class="text-xl inline-block">
-              Highlighed details
+              Highlighted details
             </h3>
             <DataValueList :entries="highlightedDetails">
               <template
@@ -106,7 +206,7 @@
               >
                 <RouterLink
                   :to="{ path: '/', query: { term: '', sort: '', brand: product.brand.id, open: '1', brandName: product.brand.displayName } }"
-                  class="text-brand-500 hover:underline"
+                  class="text-brand-link hover:underline"
                 >
                   {{ product.brand.displayName }}
                 </RouterLink>
@@ -124,7 +224,7 @@
     >
       <SimilarProductsRecommendation :product="product" />
     </div>
-    <relewise-product-recommendation-batcher v-else>
+    <relewise-product-recommendation-batcher v-else-if="product">
       <div class="mb-16 scrollbar">
         <h2 class="text-2xl mb-2 font-semibold">
           Purchased with the product
@@ -159,7 +259,7 @@
 
 
     <div
-      v-if="product?.variant && variantId"
+      v-if="product?.variant && product.variant.variantId === variantId"
       class="mt-10"
     >
       <h3 class="text-xl inline-block">
@@ -182,7 +282,7 @@
         >
           <RouterLink
             :to="{ path: '/', query: { term: '', sort: '', brand: product.brand.id, open: '1', brandName: product.brand.displayName } }"
-            class="text-brand-500 hover:underline"
+            class="text-brand-link hover:underline"
           >
             {{ product.brand.displayName }}
           </RouterLink>
@@ -196,8 +296,11 @@
 import basketService from '@/services/basket.service';
 import trackingService from '@/services/tracking.service';
 import contextStore from '@/stores/context.store';
-import { DataValueFactory, ProductSearchBuilder, type CategoryNameAndIdResult, type ProductResult } from '@relewise/client';
-import { computed, ref, watch } from 'vue';
+import { CheckCircleIcon, XCircleIcon } from '@heroicons/vue/24/outline';
+import { withVariantPricing } from '@/helpers/productPricing';
+import { getVariantSelection } from '@/helpers/variantSelection';
+import { DataValueFactory, FilterBuilder, ProductSearchBuilder, type ProductResult, type VariantResult } from '@relewise/client';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import Image from '../components/Image.vue';
 import Breadcrumb from '../components/Breadcrumb.vue';
@@ -205,14 +308,32 @@ import ProductVariants from '../components/ProductVariants.vue';
 import SimilarProductsRecommendation from '../components/SimilarProductsRecommendation.vue';
 import DataValueList, { type DataValueEntry } from '../components/DataValueList.vue';
 import { applyVariantRequestSettings } from '@/helpers/productSearchRequest';
+import { getStockAvailability } from '@/helpers/storeAvailability';
 
-const productId = ref<string>('');
-const variantId = ref<string | null>(null);
-const product = ref<ProductResult | null | undefined>(null);
 const route = useRoute();
+const productId = computed(() => typeof route.params.id === 'string' ? route.params.id : '');
+const variantId = computed(() => typeof route.params.variant === 'string' ? route.params.variant : null);
+const product = ref<ProductResult>();
+const variants = shallowRef<VariantResult[]>([]);
 const buttonClass = ref('');
-const defaultSettings = ref(contextStore.defaultSettings);
-const breadcrumb = ref<CategoryNameAndIdResult[] | undefined>();
+const isLoading = ref(false);
+const loadFailed = ref(false);
+// Retry reruns the existing loader and its stale-response guard without changing the URL.
+const retryAttempt = ref(0);
+const language = contextStore.language;
+const defaultSettings = contextStore.defaultSettings;
+const dataDimensionKeys = computed(() => contextStore.context.value.variantDimensionKeys ?? []);
+const variantSelection = computed(() => getVariantSelection(variants.value, dataDimensionKeys.value, variantId.value ?? undefined, language.value));
+const hasVariantDimensions = computed(() => variantSelection.value.groups.length > 0 || dataDimensionKeys.value.length > 0);
+const breadcrumb = computed(() => product.value?.categoryPaths?.[0]?.pathFromRoot ?? undefined);
+const canAddToBasket = computed(() => {
+  if (isLoading.value || loadFailed.value || product.value?.productId !== productId.value) return false;
+  if (variantId.value) return product.value?.variant?.variantId === variantId.value;
+  // Require an explicit variant on the product route when the dimension picker has variants.
+  return !hasVariantDimensions.value || variants.value.length === 0;
+});
+// Variant options stay visible during navigation, so the stock panel follows the loaded product.
+const availability = computed(() => product.value ? getStockAvailability(product.value, contextStore.context.value) : undefined);
 
 const details = computed(() => {
   if (!product.value) return [];
@@ -264,45 +385,65 @@ const productData = computed<DataValueEntry[]>(() => {
   ];
 });
 
-watch([() => route.params.id, () => route.params.variant], async([id, variantIdFromRoute], _previous, onCleanup) => {
+watch([productId, variantId, retryAttempt], async([id, selectedId], previousRoute, onCleanup) => {
   let active = true;
   onCleanup(() => { active = false; });
+  const contextRevision = contextStore.activeContextRevision;
+  const requestRevision = contextRevision.value;
+  // Route cleanup and context revisions both invalidate results before they can reach tracking or the cart.
+  const isCurrentRequest = () => active && requestRevision === contextRevision.value;
+  // Keep the same product's options usable during navigation without showing the previous variant's details.
+  product.value = undefined;
+  if (previousRoute?.[0] !== id) variants.value = [];
+  if (!id) return;
 
-  if (id && !Array.isArray(id)) {
-    productId.value = id;
-    const selectedVariantId = typeof variantIdFromRoute === 'string' ? variantIdFromRoute : undefined;
-    variantId.value = selectedVariantId ?? null;
-
+  isLoading.value = true;
+  loadFailed.value = false;
+  try {
+    // Apply contextual filters to the option list independently of the variant selected in the URL.
+    const variantFilters = new FilterBuilder();
+    contextStore.productAvailabilityFilters(variantFilters);
     const request = applyVariantRequestSettings(new ProductSearchBuilder(contextStore.defaultSettings)
-      .setSelectedProductProperties(contextStore.selectedProductProperties)
-      .setSelectedVariantProperties({ allData: true, displayName: true })
+      .setSelectedProductProperties({
+        ...contextStore.selectedProductProperties,
+        allVariants: false,
+        filteredVariants: { filters: variantFilters.build(), inheritFiltersFromRequest: false },
+      })
+      .setSelectedVariantProperties({ allData: true, displayName: true, allSpecifications: true, pricing: true })
       .filters(f => {
         f.addProductIdFilter([id]);
-
-        if (selectedVariantId) {
-          f.addVariantIdFilter(selectedVariantId);
-        }
-
-        contextStore.userClassificationBasedFilters(f);
+        if (selectedId) f.addVariantIdFilter(selectedId);
+        contextStore.productAvailabilityFilters(f);
       })
       .pagination(p => p.setPageSize(1)), contextStore.context.value)
       .build();
 
-    const searcher = contextStore.getSearcher();
-    const response = await searcher.searchProducts(request);
-    // An earlier request may finish after the shopper has moved to another product or left the page.
-    if (!active) return;
-
-    product.value = response?.results?.[0];
-    breadcrumb.value = product.value?.categoryPaths?.[0]?.pathFromRoot ?? [];
-    if (product.value) {
-      void trackingService.trackProductView(id, selectedVariantId, product.value.displayName);
+    const response = await contextStore.getSearcher().searchProducts(request);
+    if (!isCurrentRequest()) return;
+    if (response) contextStore.assertApiCall(response);
+    const result = response?.results?.[0];
+    if (result?.productId !== id || (selectedId && result.variant?.variantId !== selectedId)) {
+      loadFailed.value = true;
+      return;
     }
+    variants.value = result.filteredVariants ?? [];
+    product.value = withVariantPricing(result);
+    // The cockpit uses the loaded display name because the tracking request carries only IDs.
+    void trackingService.trackProductView(id, selectedId ?? undefined, result.displayName);
+  }
+  catch (error) {
+    if (isCurrentRequest()) {
+      loadFailed.value = true;
+      console.error('Could not load product details.', error);
+    }
+  }
+  finally {
+    if (isCurrentRequest()) isLoading.value = false;
   }
 }, { immediate: true });
 
 function addToBasket() {
-  if (!product.value) return;
+  if (!canAddToBasket.value || !product.value) return;
 
   basketService.addProduct({
     product: product.value,
