@@ -428,7 +428,8 @@ watch([productId, variantId, retryAttempt], async([id, selectedId], previousRout
     }
     variants.value = result.filteredVariants ?? [];
     product.value = withVariantPricing(result);
-    trackingService.trackProductView(id, selectedId ?? undefined);
+    // The cockpit uses the loaded display name because the tracking request carries only IDs.
+    void trackingService.trackProductView(id, selectedId ?? undefined, result.displayName);
   }
   catch (error) {
     if (isCurrentRequest()) {

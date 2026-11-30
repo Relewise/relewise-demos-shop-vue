@@ -7,6 +7,7 @@ import type { NavigationItem } from '@/App.vue';
 import SideMenu from '@/components/SideMenu.vue';
 import Popover from '@/components/Popover.vue';
 import ContextSwitcher from '@/components/ContextSwitcher.vue';
+import SessionCockpit from '@/components/SessionCockpit.vue';
 import StorefrontLogo from '@/components/StorefrontLogo.vue';
 import contextStore from '@/stores/context.store';
 import { formatCompanyDetails, formatUserDetails, getSelectedUser, getSelectedUserLabel } from '@/helpers/contextSummary';
@@ -192,6 +193,7 @@ function resetConversationalSearch() {
               </div>
             </div>
           </div>
+          <SessionCockpit v-if="hasActiveDataset" />
           <component
             :is="hasActiveDataset ? 'RouterLink' : 'div'"
             :to="hasActiveDataset ? '/favorites' : undefined"

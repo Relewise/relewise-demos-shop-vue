@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Component } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { describeSessionTrackingRequest } from '@/helpers/sessionTracking';
 import contextStore from '@/stores/context.store';
 import Feed from '@/views/Feed.vue';
 import ProductDetails from '@/views/ProductDetails.vue';
@@ -69,6 +70,11 @@ describe('product view tracking', () => {
 
         expect(wrapper.find('h1').text()).toBe('Safety gloves');
         expect(track).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ productId: 'gloves', variantId: undefined }));
+        const signal = describeSessionTrackingRequest('https://api.relewise.com/demo/v1/TrackProductViewRequest', {
+            method: 'POST',
+            body: JSON.stringify({ productView: { product: { id: 'gloves' } } }),
+        }, [contextStore.context.value]);
+        expect(signal).toMatchObject({ label: 'Product viewed', subject: 'Safety gloves' });
     });
 
     it.each([false, true])('only seeds and tracks an available feed product (available: %s)', async(available) => {
