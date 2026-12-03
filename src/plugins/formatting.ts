@@ -3,7 +3,7 @@ import contextStore from '@/stores/context.store';
 export default {
     install: (app: any) => {
         app.config.globalProperties.$format = (value: string | number | null | undefined) => {
-            if (!value) {
+            if (value == null || value === '') {
                 return '';
             }
 

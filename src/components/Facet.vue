@@ -21,8 +21,9 @@
     />
         
     <RangeFacet
-      v-else-if="config?.renderType === 'Range'"
-      :facet="(facet as PriceRangeFacetResult | ProductDataDoubleRangeFacetResult)"
+      v-else-if="config?.renderType === 'Range' && rangeFacet"
+      :facet="rangeFacet"
+      :filter-key="config.type === 'SalesPrice' ? 'price' : config.dataKey"
       :filters="filters"
       @search="$emit('search', $event)"
     />
@@ -30,7 +31,7 @@
 </template>
 
 <script setup lang="ts">
-import type { PriceRangeFacetResult, ProductDataDoubleRangeFacetResult, FacetResult } from '@relewise/client';
+import type { DataObjectDoubleRangeFacetResult, ProductDataObjectFacetResult, PriceRangeFacetResult, ProductDataDoubleRangeFacetResult, FacetResult } from '@relewise/client';
 import { computed, type PropType } from 'vue';
 import { getFacetSettings } from '@/helpers/facetHelper';
 import type { FacetContext } from '@/facetConfig';
@@ -47,6 +48,15 @@ const props = defineProps({
 defineEmits<{
     (e: 'search', payload: { name: string, value: string | null | undefined, clearSubsequentEntries?: boolean, handlefilters?: boolean }): void
 }>();
+
+// The contract-price bounds are on the Amount child of the Prices facet.
+const rangeFacet = computed(() => {
+    const facet = props.facet as ProductDataObjectFacetResult;
+    if (facet.field === 'Data' && facet.key === 'Prices') {
+        return facet.items?.find((item): item is DataObjectDoubleRangeFacetResult => 'key' in item && item.key === 'Amount');
+    }
+    return props.facet as PriceRangeFacetResult | ProductDataDoubleRangeFacetResult;
+});
 
 const config = computed(() => getFacetSettings(props.facet, props.context));
 </script>

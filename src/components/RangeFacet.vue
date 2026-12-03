@@ -34,13 +34,13 @@
 </template>
 
 <script setup lang="ts">
-import type { PriceRangeFacetResult, ProductDataDoubleRangeFacetResult } from '@relewise/client';
+import type { DataObjectDoubleRangeFacetResult, PriceRangeFacetResult, ProductDataDoubleRangeFacetResult } from '@relewise/client';
 import { computed, reactive, ref, toRefs, watch, type PropType } from 'vue';
 import Slider from '@vueform/slider';
-import { getFacetSettings } from '@/helpers/facetHelper';
 
 const props = defineProps({
-    facet: { type: Object as PropType<PriceRangeFacetResult | ProductDataDoubleRangeFacetResult>, required: true },
+    facet: { type: Object as PropType<PriceRangeFacetResult | ProductDataDoubleRangeFacetResult | DataObjectDoubleRangeFacetResult>, required: true },
+    filterKey: String,
     filters: { type: Object as PropType<Record<string, string | string[]>>, required: true },
 });
 
@@ -55,21 +55,9 @@ const { facet, filters } = toRefs(props);
 
 const emit = defineEmits(['search']);
 
-const filterKey = calculateFilterKey();
 const availableMin = computed(() => facet.value.available?.value?.lowerBoundInclusive ?? 0);
 const availableMax = computed(() => facet.value.available?.value?.upperBoundInclusive ?? 0);
-const selectedRange = computed(() => filterKey ? filters.value[filterKey] : undefined);
-
-function calculateFilterKey() {
-    const config = getFacetSettings(facet.value);
-
-    if (config?.type === 'SalesPrice')
-        return 'price';
-
-    if (config?.dataKey) {
-        return config.dataKey;
-    }
-}
+const selectedRange = computed(() => props.filterKey ? filters.value[props.filterKey] : undefined);
 
 // Reset the controls as soon as the selection clears, even before new facet data arrives.
 // Only user edits submit changes, so restoring the controls does not issue another search.
@@ -81,6 +69,7 @@ watch([facet, () => !selectedRange.value], () => {
 }, { immediate: true, deep: true });
 
 function applyRange() {
+    const filterKey = props.filterKey;
     if (!filterKey) return;
 
     const lower = Math.max(availableMin.value, Number(min.value));

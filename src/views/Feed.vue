@@ -36,6 +36,12 @@
             </p>
           </div>
           <div class="shrink-0 items-end">
+            <p
+              v-if="contextStore.context.value.b2bPricing"
+              class="mb-2 font-semibold"
+            >
+              {{ $format(topProduct.salesPrice) }}
+            </p>
             <button
               type="button"
               class="shop-cart-action rounded px-4 py-2 text-sm font-semibold transition-colors"
@@ -144,6 +150,8 @@
 
 <script setup lang="ts">
 import FeedContentTile from '@/components/FeedContentTile.vue';
+import { withContractPricing } from '@/helpers/contractPricing';
+import { withVariantPricing } from '@/helpers/productPricing';
 import ProductTile from '@/components/ProductTile.vue';
 import Image from '@/components/Image.vue';
 import contextStore from '@/stores/context.store';
@@ -229,7 +237,7 @@ async function initialize(): Promise<void> {
     const isMobile = breakpointService.active.value === 'mobile';
     const feedLayout = getFeedLayout(isMobile);
     const filterProductComposition = (composition: FeedCompositionBuilder) =>
-        composition.filters(filters => contextStore.companyAssortmentFilter(filters));
+        composition.filters(filters => contextStore.catalogFilters(filters));
 
     const builder = new FeedRecommendationInitializationBuilder(contextStore.defaultSettings, { minimumPageSize: feedLayout.minimumPageSize })
         .setSelectedContentProperties(contextStore.selectedContentProperties)
@@ -252,8 +260,10 @@ async function initialize(): Promise<void> {
             // The old route or company may have changed during the product lookup.
             if (path !== route.path || contextRevision !== contextStore.activeContextRevision.value) return;
 
-            topProduct.value = product;
-            if (product) {
+            const pricing = contextStore.pricingContext;
+            topProduct.value = product && (pricing ? withContractPricing(product, pricing) : withVariantPricing(product));
+            if (pricing && topProduct.value?.salesPrice == null) topProduct.value = null;
+            if (topProduct.value) {
                 builder.seed({
                     productAndVariantIds: [{ productId: idParam }],
                 });
@@ -284,10 +294,10 @@ function trackClick(type: 'Product' | 'Content', id: string) {
     trackingService.trackFeedItemClick(feedId.value, type === 'Product' ? { productAndVariantId: { productId: id } } : { contentId: id });
 }
 
-function addProductToBasket() {
+async function addProductToBasket() {
     if (!topProduct.value) return;
 
-    basketService.addProduct({ product: topProduct.value, quantityDelta: 1 });
+    await basketService.addProduct({ product: topProduct.value, quantityDelta: 1 });
     trackingService.trackCart(basketService.model.value.lineItems);
 
     topButtonClass.value = 'animate-bounce';

@@ -1,12 +1,17 @@
+import { withContractPricing } from '@/helpers/contractPricing';
+import contextStore from '@/stores/context.store';
 import { findImage } from '@/helpers/imageHelper';
 import type { ProductResult } from '@relewise/client';
 import type { ProductTemplateExtensions } from '@relewise/web-components';
 
 export const WebComponentProductTemplate = (
-    product: ProductResult,
+    rawProduct: ProductResult,
     { html, helpers }: ProductTemplateExtensions,
     placeholder?: string,
 ) => {
+    const pricing = contextStore.pricingContext;
+    const product = withContractPricing(rawProduct, pricing);
+    if (pricing && product.salesPrice == null) return html``;
     let path = `/product/${product.productId}`;
 
     if (product.variant?.variantId) {

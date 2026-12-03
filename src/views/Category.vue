@@ -145,6 +145,7 @@ import { getFacets } from '@/helpers/facetHelper';
 import DisplayAdHeroBanner from '@/components/DisplayAds/DisplayAd-HeroBanner.vue';
 import DisplayAdTile from '@/components/DisplayAds/DisplayAd-Tile.vue';
 import { sortCategories } from '@/helpers/sortCategories';
+import { sortByBestPrice } from '@/helpers/bestPriceSearch';
 import { applyVariantRequestSettings } from '@/helpers/productSearchRequest';
 
 const products = ref<ProductWithType[] | null>(null);
@@ -268,6 +269,7 @@ async function search() {
     const variationName = breakpointService.active.value.toUpperCase();
     scrollTo({ top: 0 });
 
+    const pricing = contextStore.pricingContext;
     const request = applyVariantRequestSettings(new ProductSearchBuilder(contextStore.defaultSettings)
         .setSelectedProductProperties(contextStore.selectedProductProperties)
         .setSelectedVariantProperties({ allData: true })
@@ -282,7 +284,7 @@ async function search() {
             }))
         .filters(f => {
             f.addProductCategoryIdFilter('Ancestor', [categoryId.value]);
-            contextStore.productAvailabilityFilters(f);
+            contextStore.productAvailabilityFilters(f, pricing);
         })
         .facets(f => {
             if (renderCatoryLinks.value) {
@@ -290,7 +292,7 @@ async function search() {
             } else {
                 f.addCategoryFacet('ImmediateParent', Array.isArray(filters.value['category']) && filters.value['category'].length > 0 ? filters.value['category'] : null);
             }
-            getFacets('Category', f, filters.value);
+            getFacets('Category', f, filters.value, pricing);
         })
         .relevanceModifiers(r => addRelevanceModifiers(r))
         .pagination(p => p.setPageSize(40).setPage(page.value))
@@ -299,10 +301,10 @@ async function search() {
                 s.sortByProductPopularity();
             }
             else if (filters.value.sort === 'SalesPriceDesc') {
-                s.sortByProductAttribute('SalesPrice', 'Descending');
+                sortByBestPrice(s, 'Descending', pricing);
             }
             else if (filters.value.sort === 'SalesPriceAsc') {
-                s.sortByProductAttribute('SalesPrice', 'Ascending');
+                sortByBestPrice(s, 'Ascending', pricing);
             }
         }), contextStore.context.value)
         .build();

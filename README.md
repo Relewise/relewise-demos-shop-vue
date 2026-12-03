@@ -107,3 +107,14 @@ For customer imports, map each source field to a consistent variant-level key, f
 - Production deployments are triggered when a new release in Github is created.
 - Bleeding-edge / latests is automaticly deployed with every push to master
 - Netlify automatically creates and manages pull request previews
+
+## Demoing B2B contract pricing
+
+1. Choose a demo dataset with English (`en`) and Danish kroner (`DKK`). From the repository root, run `node examples/b2b-pricing.mjs` to print the sample `TrackProductUpdateRequest`. Submit the JSON to the dataset's `POST /{datasetId}/v1/TrackProductUpdateRequest` with an integration key that can update products. Configure the storefront with its usual search and recommendation key. The sample creates **Contract Demo Wrench** in **Contract Tools**.
+2. In the dataset's Demo Shop settings, create **Company A** and **Company B**. Under each company's Data, add a `PriceListIds` entry. Enter `["company-a"]` for A and `["company-b"]` for B. Save changes. A user can also receive a list directly through their Data. Company and user settings and the pricing toggle travel with shared dataset links.
+3. With **B2B contract pricing** off, search for **Contract Demo Wrench**. Its regular price is DKK 100. In **Configure Demo → Features**, enable **B2B contract pricing**, click **Save changes**, and reload.
+4. Open **Switch Context**, select **Company A**, and click **Apply**. Search and the product page show DKK 80. Add two units and the cart shows DKK 160. Apply **Company B** and repeat for DKK 90 per unit. Switching pricing contexts clears the previous basket. Turn off the feature and save to return to regular pricing.
+
+The sample uses the `Prices` ObjectList from PR #160 for the proposed complex price field. Each record has `ScopeId`, `Source` (`PriceList` or `AgreedOrder`), `Amount`, `Currency`, and inclusive `DateFrom` / `DateTo` timestamps in Unix milliseconds. The storefront and search requests use the lowest active amount for the current currency and an accessible scope. Use consistent identifier casing in catalog and settings. The reserved `default` scope applies to everyone. Direct user scopes and the selected company's scopes, including its ancestors, extend it. Both `PriceListIds` and `AgreedOrderScopeIds` accept StringList values or JSON arrays in String metadata. The sample includes an expired DKK 50 price and a EUR 10 entry to illustrate eligibility.
+
+The implementation adapts the price parsing, eligibility conditions, minimum-price range facet, and sort from [PR #160](https://github.com/Relewise/relewise-demos-shop-vue/pull/160). In this demo, all variants use the parent product's contract price. Products without an eligible record are excluded from contract-priced results. Quantity multiplies the resolved unit price.

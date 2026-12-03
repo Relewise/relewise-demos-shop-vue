@@ -2,6 +2,8 @@ import { DataValueFactory, type DataValue } from '@relewise/client';
 import type { KeyValue } from '@/components/KeyValues.vue';
 import type { Company, User } from '@relewise/client';
 
+import { priceScopeKeys, readStringList } from './contractPricing';
+
 export const USER_METADATA_DRAFT_KEY = '__userMetadataDraft';
 export const COMPANY_DATA_DRAFT_KEY = '__companyDataDraft';
 
@@ -25,7 +27,10 @@ export function keyValuesFromStringRecord(record?: Record<string, string | null>
 export function keyValuesFromDataRecord(record?: Record<string, DataValue>) {
     return Object.entries(record ?? {}).map(([key, value]) => ({
         key,
-        value: value?.type === 'String' ? String(value.value) : null,
+        // The metadata editor takes text. Preserve scope lists imported in the SDK's StringList form.
+        value: value?.type === 'StringList' && priceScopeKeys.includes(key)
+            ? JSON.stringify(readStringList(value))
+            : value?.type === 'String' ? String(value.value) : null,
     }));
 }
 
