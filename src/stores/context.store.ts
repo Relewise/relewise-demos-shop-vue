@@ -10,6 +10,8 @@ import type { ConversationalSearchPropertyDefinition } from '@/helpers/conversat
 import { loadStoredContext, persistStoredContext } from '@/helpers/contextStorage';
 import type { DemoCompany } from '@/helpers/companyAssortments';
 import type { DatasetBranding } from '@/helpers/datasetBranding';
+import { priceScopeIds, type PricingContext } from '@/helpers/contractPricing';
+import { addScopedPriceEligibilityFilter } from '@/helpers/bestPriceSearch';
 
 export type VariantRequestSorting = 'GroupedByProduct' | 'ByRelevance';
 
@@ -31,6 +33,7 @@ export interface IDataset {
     userClassificationFilters?: boolean;
     recommendationsMinutesAgo?: number;
     showProductRelevanceScore?: boolean;
+    b2bPricing?: boolean;
     B2bRecommendations?: boolean;
     showVariantsBadge?: boolean;
     similarProductsOnPdp?: boolean;
@@ -80,6 +83,7 @@ class AppContext {
         if (storedContext) {
             Object.assign(this.state, storedContext);
             this.normalizeSessionSelections();
+            this.syncBasketPricing();
             if (this.hasActiveDataset.value) {
                 this.initializeWebComponents();
             }
@@ -185,6 +189,28 @@ class AppContext {
         });
     }
 
+    public get pricingContext(): PricingContext | undefined {
+        const dataset = this.context.value;
+        if (!dataset?.b2bPricing) return undefined;
+        return {
+            accessibleScopeIds: priceScopeIds(this.user.value, this.selectedCompany.value, dataset.companies ?? []),
+            currency: this.currencyCode.value,
+            nowUnixMs: Date.now(),
+        };
+    }
+
+    private syncBasketPricing() {
+        const pricing = this.pricingContext;
+        // A stored unit price is valid only for the currency and purchasing context that selected it.
+        basketService.usePricingContext(pricing && JSON.stringify([
+            this.context.value.datasetId,
+            this.selectedUserIndex.value,
+            this.selectedCompanyId.value,
+            pricing.currency,
+            pricing.accessibleScopeIds,
+        ]));
+    }
+
     public get defaultSettings(): Settings {
         return {
             language: this.language.value,
@@ -232,15 +258,16 @@ class AppContext {
         return AppContext.numberOfProductsToRecommend;
     }
 
-    public companyAssortmentFilter(filterBuilder: FilterBuilder) {
+    public catalogFilters(filterBuilder: FilterBuilder, pricing = this.pricingContext) {
+        addScopedPriceEligibilityFilter(filterBuilder, pricing);
         const assortmentIds = this.selectedCompany.value?.assortmentIds;
         if (assortmentIds?.length) {
             filterBuilder.addProductAssortmentFilter(assortmentIds);
         }
     }
 
-    public productAvailabilityFilters(filterBuilder: FilterBuilder) {
-        this.companyAssortmentFilter(filterBuilder);
+    public productAvailabilityFilters(filterBuilder: FilterBuilder, pricing = this.pricingContext) {
+        this.catalogFilters(filterBuilder, pricing);
         this.userClassificationBasedFilters(filterBuilder);
     }
 
@@ -279,6 +306,7 @@ class AppContext {
     }
 
     public persistState() {
+        this.syncBasketPricing();
         this.errorState.apiKeyError = false;
         this.errorState.datasetIdError = false;
 
@@ -373,6 +401,7 @@ class AppContext {
         selectedCompanyId?: string;
     }) {
         const currentDatasetId = this.hasActiveDataset.value ? this.context.value.datasetId : '';
+        const currentCurrency = this.currencyCode.value;
         const currentUserIndex = this.selectedUserIndex.value;
         const currentCompanyId = this.selectedCompany.value?.id;
         const nextDatasetIndex = this.state.datasets.findIndex((dataset) => dataset.datasetId === datasetId);
@@ -391,6 +420,7 @@ class AppContext {
 
         // Basket lines store product snapshots, so they are not subject to the new company's filters.
         const shouldClearBasket = datasetId !== currentDatasetId
+            || this.currencyCode.value !== currentCurrency
             || selectedUserIndex !== currentUserIndex
             || this.selectedCompany.value?.id !== currentCompanyId;
         this.refreshActiveContext({ clearBasket: shouldClearBasket });
@@ -402,6 +432,7 @@ class AppContext {
 
     public setCurrency(currency: string) {
         this.state.selectedCurrencyCode = currency || undefined;
+        this.syncBasketPricing();
     }
 
     public setCompany(companyId: string) {

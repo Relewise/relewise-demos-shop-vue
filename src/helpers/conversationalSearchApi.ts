@@ -164,7 +164,7 @@ export async function routeConversationalSearch(
 export async function streamConversationalSearch(
     datasetId: string,
     request: ConversationalSearchRequest,
-    receive: (event: AgUiEvent) => void,
+    receive: (event: AgUiEvent) => void | Promise<void>,
     abortSignal?: AbortSignal,
 ) {
     const response = await fetch(`${apiBaseUrl}/api/${datasetId}/conversational-search/v2`, {
@@ -192,14 +192,14 @@ export async function streamConversationalSearch(
 
 export async function consumeAgUiEvents(
     stream: ReadableStream<Uint8Array>,
-    receive: (event: AgUiEvent) => void,
+    receive: (event: AgUiEvent) => void | Promise<void>,
     abortSignal?: AbortSignal,
 ) {
     const reader = stream.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
 
-    function drain(final = false) {
+    async function drain(final = false) {
         buffer = buffer.replace(/\r\n/g, '\n');
         let frameEnd = buffer.indexOf('\n\n');
 
@@ -213,7 +213,7 @@ export async function consumeAgUiEvents(
                 .join('\n');
 
             if (data) {
-                receive(JSON.parse(data) as AgUiEvent);
+                await receive(JSON.parse(data) as AgUiEvent);
             }
 
             frameEnd = buffer.indexOf('\n\n');
@@ -233,11 +233,11 @@ export async function consumeAgUiEvents(
             }
 
             buffer += decoder.decode(value, { stream: true });
-            drain();
+            await drain();
         }
 
         buffer += decoder.decode();
-        drain(true);
+        await drain(true);
     }
     finally {
         reader.releaseLock();

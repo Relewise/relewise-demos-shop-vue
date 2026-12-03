@@ -13,6 +13,7 @@ import { getFacets } from '@/helpers/facetHelper';
 import { useRoute, type LocationQueryValue } from 'vue-router';
 import ContentSearchOverlayResult from './ContentSearchOverlayResult.vue';
 import ProductSearchOverlayResult from './ProductSearchOverlayResult.vue';
+import { sortByBestPrice, removeEmptyBestPriceFacetSelection } from '@/helpers/bestPriceSearch';
 import { applyVariantRequestSettings, selectedProductPropertiesForTermSearch } from '@/helpers/productSearchRequest';
 import { routeConversationalSearch } from '@/helpers/conversationalSearchApi';
 
@@ -123,6 +124,11 @@ watch(() => ({ ...route }), (value, oldValue) => {
                 return;
             }
 
+            // Price bounds are positional, including an exact range with two equal endpoints.
+            if (key === 'price') {
+                newFilters.price = searchParams.getAll('price');
+                return;
+            }
             const existing = newFilters[key];
             if (!existing) {
                 newFilters[key] = [value];
@@ -148,7 +154,7 @@ watch(() => ({ ...route }), (value, oldValue) => {
     }
 });
 
-watch(breakpointService.active, () => {
+watch([breakpointService.active, contextStore.activeContextRevision], () => {
     if (route.query.open === '1')
         search();
 });
@@ -308,8 +314,9 @@ async function search() {
     const productTerm = filters.value.term.length > 0 ? filters.value.term : null;
     const useVariantResolutionImages = !!productTerm && (contextStore.context.value.variantResolutionImages ?? false);
 
+    const pricing = contextStore.pricingContext;
     const request = new SearchCollectionBuilder()
-        .addRequest(applyVariantRequestSettings(new ProductSearchBuilder(contextStore.defaultSettings)
+        .addRequest(removeEmptyBestPriceFacetSelection(applyVariantRequestSettings(new ProductSearchBuilder(contextStore.defaultSettings)
             .setSelectedProductProperties(selectedProductPropertiesForTermSearch(contextStore.selectedProductProperties, useVariantResolutionImages))
             .setSelectedVariantProperties({
                 displayName: true,
@@ -328,19 +335,19 @@ async function search() {
                     f.addBrandIdFilter(brandId);
                 }
 
-                contextStore.productAvailabilityFilters(f);
+                contextStore.productAvailabilityFilters(f, pricing);
             })
-            .facets(f => getFacets(brandName ? 'Brand' : 'SearchOverlay', f, filters.value))
+            .facets(f => getFacets(brandName ? 'Brand' : 'SearchOverlay', f, filters.value, pricing))
             .relevanceModifiers(r => addRelevanceModifiers(r))
             .sorting(s => {
                 if (filters.value.sort === 'Popular') {
                     s.sortByProductPopularity();
                 }
                 else if (filters.value.sort === 'SalesPriceDesc') {
-                    s.sortByProductAttribute('SalesPrice', 'Descending');
+                    sortByBestPrice(s, 'Descending', pricing);
                 }
                 else if (filters.value.sort === 'SalesPriceAsc') {
-                    s.sortByProductAttribute('SalesPrice', 'Ascending');
+                    sortByBestPrice(s, 'Ascending', pricing);
                 }
             })
             .pagination(p => p.setPageSize(productPageSize).setPage(Number(filters.value.page)))
@@ -369,7 +376,7 @@ async function search() {
                         },
                     }),
             )
-            , contextStore.context.value).build())
+            , contextStore.context.value).build()))
         .addRequest(new SearchTermPredictionBuilder(contextStore.defaultSettings)
             .addEntityType('Product', 'Content')
             .setTerm(searchTerm.value)
@@ -421,6 +428,7 @@ async function search() {
     const abortSignal = abortController.signal;
     const searcher = contextStore.getSearcher();
     const response = await searcher.batch(request, { abortSignal });
+    if (abortSignal.aborted) return;
     contextStore.assertApiCall(response);
 
     if (response && response.responses) {

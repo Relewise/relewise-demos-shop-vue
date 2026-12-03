@@ -5,13 +5,14 @@ import {
     XMarkIcon,
 } from '@heroicons/vue/24/outline';
 import { PaperAirplaneIcon as PaperAirplaneSolidIcon } from '@heroicons/vue/24/solid';
-import { DataValueFactory, PurchasedWithProductBuilder, type ProductResult, type SelectedVariantPropertiesSettings } from '@relewise/client';
+import { DataValueFactory, ProductSearchBuilder, PurchasedWithProductBuilder, type ProductResult, type SelectedVariantPropertiesSettings } from '@relewise/client';
 import { toast } from 'vue-sonner';
 import contextStore from '@/stores/context.store';
 import basketService from '@/services/basket.service';
 import ConversationalSearchProductDetail from '@/components/ConversationalSearchProductDetail.vue';
 import ConversationalSearchPurchasedWith from '@/components/ConversationalSearchPurchasedWith.vue';
 import ConversationalSearchShoppingResults from '@/components/ConversationalSearchShoppingResults.vue';
+import { contractAmount } from '@/helpers/contractPricing';
 import { findImage } from '@/helpers/imageHelper';
 import { globalProductRecommendationFilters } from '@/stores/globalProductFilters';
 import {
@@ -228,7 +229,30 @@ async function run(shoppingAction?: ConversationalSearchShoppingAction, activity
     }
 }
 
-function applyEvent(event: AgUiEvent) {
+// Assistant summaries contain only a display amount. Read eligible catalog rows before rendering or buying.
+async function scopedProducts(ids: string[]) {
+    const products = new Map<string, ProductResult>();
+    const distinct = [...new Set(ids)];
+    if (!distinct.length) return products;
+    const signal = abortController.signal;
+    const request = new ProductSearchBuilder(contextStore.defaultSettings)
+        .setSelectedProductProperties(contextStore.selectedProductProperties)
+        .filters(f => {
+            f.addProductIdFilter(distinct);
+            contextStore.productAvailabilityFilters(f);
+        })
+        .pagination(p => p.setPageSize(distinct.length))
+        .build();
+    const response = await contextStore.getSearcher().searchProducts(request, { abortSignal: signal });
+    signal.throwIfAborted();
+    if (response) contextStore.assertApiCall(response);
+    for (const product of response?.results ?? []) {
+        if (product.productId) products.set(product.productId, product);
+    }
+    return products;
+}
+
+async function applyEvent(event: AgUiEvent) {
     if (event.type === 'STATE_SNAPSHOT' && event.snapshot) {
         state.value = event.snapshot;
     }
@@ -242,19 +266,43 @@ function applyEvent(event: AgUiEvent) {
         }
     }
     else if (event.type === 'ACTIVITY_SNAPSHOT' && event.messageId && event.activityType === 'SHOPPING_RESULTS') {
+        const content = event.content as ConversationalSearchShoppingActivity;
+        const pricing = contextStore.pricingContext;
+        if (pricing && content.result) {
+            const result = content.result;
+            const products = result.products ?? [];
+            const recommendations = result.recommendations ?? [];
+            const rows = await scopedProducts([...products, ...recommendations].map(p => p.id));
+            const resolve = (items: ConversationalSearchProduct[]) => items.flatMap(item => {
+                const row = rows.get(item.id);
+                const price = row && contractAmount(row, pricing);
+                if (price == null || price < (content.filters.minPrice ?? -Infinity)
+                    || price > (content.filters.maxPrice ?? Infinity)) return [];
+                return [{ ...item, price }];
+            });
+            content.result = { ...result, products: resolve(products), recommendations: resolve(recommendations) };
+        }
         upsertActivity({
             id: event.messageId,
             role: 'activity',
             activityType: 'SHOPPING_RESULTS',
-            content: event.content as ConversationalSearchShoppingActivity,
+            content,
         }, event.replace);
     }
     else if (event.type === 'ACTIVITY_SNAPSHOT' && event.messageId && event.activityType === 'PRODUCT_DETAIL') {
+        const content = event.content as ConversationalSearchProductDetailActivity;
+        const pricing = contextStore.pricingContext;
+        if (pricing) {
+            const row = (await scopedProducts([content.product.id])).get(content.product.id);
+            const price = row && contractAmount(row, pricing);
+            if (price == null) return;
+            content.product = { ...content.product, price };
+        }
         upsertActivity({
             id: event.messageId,
             role: 'activity',
             activityType: 'PRODUCT_DETAIL',
-            content: event.content as ConversationalSearchProductDetailActivity,
+            content,
         }, event.replace);
     }
     else if (event.type === 'CUSTOM' && event.name === 'shopping.ui') {
@@ -274,8 +322,9 @@ function applyEvent(event: AgUiEvent) {
                 handledBagOperations.add(value.operationId);
             }
 
-            pendingPurchasedWithProduct = value.product;
-            void addProductToBasket(value.product, Math.max(1, value.quantity ?? 1));
+            if (await addProductToBasket(value.product, Math.max(1, value.quantity ?? 1))) {
+                pendingPurchasedWithProduct = value.product;
+            }
         }
     }
     else if (event.type === 'RUN_ERROR') {
@@ -333,11 +382,19 @@ async function addProductToBasket(
     product: ConversationalSearchProduct,
     quantity = 1,
 ) {
-    await basketService.addProduct({
-        product: toBasketProduct(product),
-        quantityDelta: quantity,
-    });
-    toast.success(`${product.name} added to the cart`);
+    const pricing = contextStore.pricingContext;
+    try {
+        const row = pricing ? (await scopedProducts([product.id])).get(product.id) : toBasketProduct(product);
+        if (!row || !await basketService.addProduct({ product: row, quantityDelta: quantity, pricing })) {
+            toast.error('This product has no active price for this customer.');
+            return false;
+        }
+        toast.success(`${product.name} added to the cart`);
+        return true;
+    } catch {
+        if (!abortController.signal.aborted) toast.error('Could not add this product to the cart.');
+        return false;
+    }
 }
 
 async function addPurchasedWithRecommendations(product: ConversationalSearchProduct) {
@@ -392,13 +449,16 @@ function toConversationalProduct(product: ProductResult): ConversationalSearchPr
         return null;
     }
 
+    const pricing = contextStore.pricingContext;
+    const price = pricing ? contractAmount(product, pricing) : product.salesPrice;
+    if (pricing && price == null) return null;
     return {
         id: product.productId,
         name: product.displayName ?? product.productId,
         brand: product.brand?.displayName ?? '',
         brandId: product.brand?.id ?? undefined,
         category: '',
-        price: product.salesPrice ?? null,
+        price: price ?? null,
         image: findImage(product),
         description: '',
     };
@@ -466,6 +526,9 @@ function unlockBodyScroll() {
     window.document.body.style.removeProperty('width');
     window.scrollTo(0, bodyScrollPosition);
 }
+
+// A suspended conversation can contain prices from the previously selected company.
+watch(contextStore.activeContextRevision, close);
 
 watch(open, value => {
     if (value) {

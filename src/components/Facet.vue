@@ -22,7 +22,7 @@
         
     <RangeFacet
       v-else-if="config?.renderType === 'Range'"
-      :facet="(facet as PriceRangeFacetResult | ProductDataDoubleRangeFacetResult)"
+      :facet="rangeFacet"
       :filters="filters"
       @search="$emit('search', $event)"
     />
@@ -30,7 +30,7 @@
 </template>
 
 <script setup lang="ts">
-import type { PriceRangeFacetResult, ProductDataDoubleRangeFacetResult, FacetResult } from '@relewise/client';
+import type { ProductDataObjectFacetResult, PriceRangeFacetResult, ProductDataDoubleRangeFacetResult, FacetResult } from '@relewise/client';
 import { computed, type PropType } from 'vue';
 import { getFacetSettings } from '@/helpers/facetHelper';
 import type { FacetContext } from '@/facetConfig';
@@ -47,6 +47,16 @@ const props = defineProps({
 defineEmits<{
     (e: 'search', payload: { name: string, value: string | null | undefined, clearSubsequentEntries?: boolean, handlefilters?: boolean }): void
 }>();
+
+// Present the nested minimum Amount using the existing SalesPrice slider and URL key.
+const rangeFacet = computed(() => {
+    const facet = props.facet as ProductDataObjectFacetResult;
+    if (facet.field === 'Data' && facet.key === 'Prices') {
+        const amount = facet.items?.find(item => 'key' in item && item.key === 'Amount');
+        return { ...amount, field: 'SalesPrice' } as PriceRangeFacetResult;
+    }
+    return props.facet as PriceRangeFacetResult | ProductDataDoubleRangeFacetResult;
+});
 
 const config = computed(() => getFacetSettings(props.facet, props.context));
 </script>

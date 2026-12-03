@@ -297,6 +297,7 @@ import basketService from '@/services/basket.service';
 import trackingService from '@/services/tracking.service';
 import contextStore from '@/stores/context.store';
 import { CheckCircleIcon, XCircleIcon } from '@heroicons/vue/24/outline';
+import { withContractPricing } from '@/helpers/contractPricing';
 import { withVariantPricing } from '@/helpers/productPricing';
 import { getVariantSelection } from '@/helpers/variantSelection';
 import { DataValueFactory, FilterBuilder, ProductSearchBuilder, type ProductResult, type VariantResult } from '@relewise/client';
@@ -427,7 +428,13 @@ watch([productId, variantId, retryAttempt], async([id, selectedId], previousRout
       return;
     }
     variants.value = result.filteredVariants ?? [];
-    product.value = withVariantPricing(result);
+    const pricing = contextStore.pricingContext;
+    product.value = pricing ? withContractPricing(result, pricing) : withVariantPricing(result);
+    if (pricing && product.value.salesPrice == null) {
+      product.value = undefined;
+      loadFailed.value = true;
+      return;
+    }
     // The cockpit uses the loaded display name because the tracking request carries only IDs.
     void trackingService.trackProductView(id, selectedId ?? undefined, result.displayName);
   }
@@ -442,14 +449,19 @@ watch([productId, variantId, retryAttempt], async([id, selectedId], previousRout
   }
 }, { immediate: true });
 
-function addToBasket() {
+async function addToBasket() {
   if (!canAddToBasket.value || !product.value) return;
 
-  basketService.addProduct({
+  const added = await basketService.addProduct({
     product: product.value,
     quantityDelta: 1,
+    pricing: contextStore.pricingContext,
   });
 
+  if (added === false) {
+    retryAttempt.value++;
+    return;
+  }
   trackingService.trackCart(basketService.model.value.lineItems);
 
   buttonClass.value = 'animate-bounce'; // Add Tailwind's bounce class

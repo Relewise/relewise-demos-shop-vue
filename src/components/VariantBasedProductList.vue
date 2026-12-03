@@ -2,6 +2,8 @@
 import { computed, type PropType } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import type { ProductSearchResponse, ProductResult, VariantResult } from '@relewise/client';
+import { withContractPricing } from '@/helpers/contractPricing';
+import contextStore from '@/stores/context.store';
 import Image from './Image.vue';
 
 const props = defineProps({
@@ -14,11 +16,15 @@ const groupedProducts = computed(() => {
     const result = props.productResult;
     const groups: Record<string, ProductResult & { Variants: VariantResult[] }> = {};
 
+    const pricing = contextStore.pricingContext;
     result.results?.forEach(product => {
         if (!product.productId) return;
 
         if (!groups[product.productId]) {
-            groups[product.productId] = { ...product, Variants: [] };
+            // Contract prices belong to the parent product, including every row in the variant list.
+            const priced = withContractPricing(product, pricing);
+            if (pricing && priced.salesPrice == null) return;
+            groups[product.productId] = { ...priced, Variants: [] };
         } 
 
         if (product.variant) {
@@ -28,6 +34,10 @@ const groupedProducts = computed(() => {
 
     return groups;
 });
+
+function rowPrice(product: ProductResult, variant: VariantResult | null) {
+    return contextStore.context.value.b2bPricing ? product.salesPrice : variant?.listPrice ?? product.listPrice;
+}
 
 function goToProductOrVariant(product: ProductResult, variant: VariantResult | null) {
     if (variant) {
@@ -131,10 +141,10 @@ function goToProductOrVariant(product: ProductResult, variant: VariantResult | n
       <div class="col-span-2 font-semibold flex lg:block w-full">
         <span class="lg:hidden inline-block w-1/3">Price: </span>
         <span
-          v-if="variant?.listPrice ?? product.listPrice"
+          v-if="rowPrice(product, variant) != null"
           class="text-slate-900"
         >
-          {{ $format(variant?.listPrice ?? product.listPrice) }}
+          {{ $format(rowPrice(product, variant)) }}
         </span>
       </div>
     </div>

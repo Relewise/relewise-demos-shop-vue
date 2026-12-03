@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProductResult } from '@relewise/client';
-import { computed, toRefs, type PropType } from 'vue';
+import { computed, type PropType } from 'vue';
+import { withContractPricing } from '@/helpers/contractPricing';
 import Image from './Image.vue';
 import Popover from '@/components/Popover.vue';
 import { ExclamationCircleIcon } from '@heroicons/vue/24/outline';
@@ -12,7 +13,7 @@ const props = defineProps({
     isPromotion: { type: Boolean, required: false, default: false },
 });
 
-const { product } = toRefs(props);
+const product = computed(() => withContractPricing(props.product, contextStore.pricingContext));
 
 const showScore = contextStore.context.value.showProductRelevanceScore;
 
@@ -30,6 +31,7 @@ const displayName = computed(() => {
 
 <template>
   <RouterLink
+    v-if="!contextStore.context.value.b2bPricing || product.salesPrice != null"
     :to="{ name: product.variant ? 'variant' : 'product', params: { id: product.productId, variant: product.variant?.variantId } }"
     class="relative flex flex-col overflow-hidden bg-white text-slate-900 hover:!text-brand-link transition duration-200 rounded-lg shadow-sm p-2 hover:scale-105"
   >
