@@ -13,7 +13,7 @@ import { getFacets } from '@/helpers/facetHelper';
 import { useRoute, type LocationQueryValue } from 'vue-router';
 import ContentSearchOverlayResult from './ContentSearchOverlayResult.vue';
 import ProductSearchOverlayResult from './ProductSearchOverlayResult.vue';
-import { sortByBestPrice, removeEmptyBestPriceFacetSelection } from '@/helpers/bestPriceSearch';
+import { sortByBestPrice } from '@/helpers/bestPriceSearch';
 import { applyVariantRequestSettings, selectedProductPropertiesForTermSearch } from '@/helpers/productSearchRequest';
 import { routeConversationalSearch } from '@/helpers/conversationalSearchApi';
 
@@ -316,7 +316,7 @@ async function search() {
 
     const pricing = contextStore.pricingContext;
     const request = new SearchCollectionBuilder()
-        .addRequest(removeEmptyBestPriceFacetSelection(applyVariantRequestSettings(new ProductSearchBuilder(contextStore.defaultSettings)
+        .addRequest(applyVariantRequestSettings(new ProductSearchBuilder(contextStore.defaultSettings)
             .setSelectedProductProperties(selectedProductPropertiesForTermSearch(contextStore.selectedProductProperties, useVariantResolutionImages))
             .setSelectedVariantProperties({
                 displayName: true,
@@ -376,7 +376,7 @@ async function search() {
                         },
                     }),
             )
-            , contextStore.context.value).build()))
+            , contextStore.context.value).build())
         .addRequest(new SearchTermPredictionBuilder(contextStore.defaultSettings)
             .addEntityType('Product', 'Content')
             .setTerm(searchTerm.value)

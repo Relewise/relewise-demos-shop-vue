@@ -145,7 +145,7 @@ import { getFacets } from '@/helpers/facetHelper';
 import DisplayAdHeroBanner from '@/components/DisplayAds/DisplayAd-HeroBanner.vue';
 import DisplayAdTile from '@/components/DisplayAds/DisplayAd-Tile.vue';
 import { sortCategories } from '@/helpers/sortCategories';
-import { sortByBestPrice, removeEmptyBestPriceFacetSelection } from '@/helpers/bestPriceSearch';
+import { sortByBestPrice } from '@/helpers/bestPriceSearch';
 import { applyVariantRequestSettings } from '@/helpers/productSearchRequest';
 
 const products = ref<ProductWithType[] | null>(null);
@@ -270,7 +270,7 @@ async function search() {
     scrollTo({ top: 0 });
 
     const pricing = contextStore.pricingContext;
-    const request = removeEmptyBestPriceFacetSelection(applyVariantRequestSettings(new ProductSearchBuilder(contextStore.defaultSettings)
+    const request = applyVariantRequestSettings(new ProductSearchBuilder(contextStore.defaultSettings)
         .setSelectedProductProperties(contextStore.selectedProductProperties)
         .setSelectedVariantProperties({ allData: true })
         .setRetailMedia(rm => rm
@@ -307,7 +307,7 @@ async function search() {
                 sortByBestPrice(s, 'Ascending', pricing);
             }
         }), contextStore.context.value)
-        .build());
+        .build();
 
     const query = { ...filters.value };
     await router.push({ path: route.path, query: query, replace: true });

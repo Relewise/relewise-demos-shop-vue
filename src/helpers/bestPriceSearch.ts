@@ -4,7 +4,6 @@ import {
     type DataObjectFilterConditionBuilder,
     type FacetBuilder,
     type FilterBuilder,
-    type ProductSearchRequest,
     type ProductSortingBuilder,
 } from '@relewise/client';
 
@@ -25,14 +24,10 @@ export function addScopedPriceEligibilityFilter(filterBuilder: FilterBuilder, co
 export function addBestPriceFacet(
     facetBuilder: FacetBuilder,
     filters: Record<string, string | string[]>,
-    context: PricingContext | undefined,
+    context: PricingContext,
 ) {
     const lower = getPriceBound(filters.price, 0);
     const upper = getPriceBound(filters.price, 1);
-
-    if (!context) {
-        return;
-    }
 
     facetBuilder.addProductDataObjectFacet(
         PRICES_KEY,
@@ -78,31 +73,6 @@ function addEligiblePriceConditions(builder: DataObjectFilterConditionBuilder, c
         .addGreaterThanCondition('DateTo', context.nowUnixMs - 1);
 
     return builder;
-}
-
-export function removeEmptyBestPriceFacetSelection(request: ProductSearchRequest) {
-    // The SDK emits an empty selection for unbounded nested facets. Omit it so the engine computes the full range.
-    type NestedFacet = {
-        field: string;
-        key?: string | null;
-        selected?: {
-            lowerBoundInclusive?: number | null;
-            upperBoundInclusive?: number | null;
-        } | null;
-    };
-    type ObjectFacet = NestedFacet & { items?: NestedFacet[] | null };
-
-    const priceFacet = (request.facets?.items as ObjectFacet[] | undefined)?.find(facet =>
-        facet.field === 'Data' && facet.key === PRICES_KEY,
-    );
-    const amountFacet = priceFacet?.items?.find(facet => facet.field === 'Data' && facet.key === AMOUNT_KEY);
-    if (amountFacet?.selected
-        && amountFacet.selected.lowerBoundInclusive == null
-        && amountFacet.selected.upperBoundInclusive == null) {
-        delete amountFacet.selected;
-    }
-
-    return request;
 }
 
 function getPriceBound(value: string | string[] | undefined, index: number) {
