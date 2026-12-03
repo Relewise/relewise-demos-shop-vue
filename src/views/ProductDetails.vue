@@ -452,16 +452,11 @@ watch([productId, variantId, retryAttempt], async([id, selectedId], previousRout
 async function addToBasket() {
   if (!canAddToBasket.value || !product.value) return;
 
-  const added = await basketService.addProduct({
+  await basketService.addProduct({
     product: product.value,
     quantityDelta: 1,
-    pricing: contextStore.pricingContext,
   });
 
-  if (added === false) {
-    retryAttempt.value++;
-    return;
-  }
   trackingService.trackCart(basketService.model.value.lineItems);
 
   buttonClass.value = 'animate-bounce'; // Add Tailwind's bounce class

@@ -464,7 +464,7 @@ function remove(item: ILineItem) {
 }
 
 function applyCartQuantityChange(item: ILineItem, quantityDelta: number) {
-    basketService.addProduct({ product: item.product, quantityDelta, pricing: contextStore.pricingContext });
+    basketService.addProduct({ product: item.product, quantityDelta });
     refreshCartState();
 }
 

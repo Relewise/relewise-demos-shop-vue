@@ -23,7 +23,7 @@ describe('variant prices', () => {
 
     it('updates an existing variant line when a later result provides its pricing', async() => {
         await basketService.addProduct({ product: product(), quantityDelta: 1 });
-        await basketService.addProduct({ product: product({ salesPrice: 80, listPrice: 90 }), quantityDelta: 1 });
+        await basketService.addProduct({ product: withVariantPricing(product({ salesPrice: 80, listPrice: 90 })), quantityDelta: 1 });
         await basketService.addProduct({ product: product(), quantityDelta: 1 });
 
         expect(basketService.model.value.lineItems).toMatchObject([{ quantity: 3, product: { salesPrice: 80, listPrice: 90 } }]);

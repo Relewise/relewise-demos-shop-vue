@@ -151,6 +151,7 @@
 <script setup lang="ts">
 import FeedContentTile from '@/components/FeedContentTile.vue';
 import { withContractPricing } from '@/helpers/contractPricing';
+import { withVariantPricing } from '@/helpers/productPricing';
 import ProductTile from '@/components/ProductTile.vue';
 import Image from '@/components/Image.vue';
 import contextStore from '@/stores/context.store';
@@ -260,7 +261,7 @@ async function initialize(): Promise<void> {
             if (path !== route.path || contextRevision !== contextStore.activeContextRevision.value) return;
 
             const pricing = contextStore.pricingContext;
-            topProduct.value = product && withContractPricing(product, pricing);
+            topProduct.value = product && (pricing ? withContractPricing(product, pricing) : withVariantPricing(product));
             if (pricing && topProduct.value?.salesPrice == null) topProduct.value = null;
             if (topProduct.value) {
                 builder.seed({
@@ -296,7 +297,7 @@ function trackClick(type: 'Product' | 'Content', id: string) {
 async function addProductToBasket() {
     if (!topProduct.value) return;
 
-    if (!await basketService.addProduct({ product: topProduct.value, quantityDelta: 1, pricing: contextStore.pricingContext })) return;
+    await basketService.addProduct({ product: topProduct.value, quantityDelta: 1 });
     trackingService.trackCart(basketService.model.value.lineItems);
 
     topButtonClass.value = 'animate-bounce';

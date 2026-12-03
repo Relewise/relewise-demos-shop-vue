@@ -44,9 +44,12 @@ describe('product-level contract pricing', () => {
         expect(contractAmount(product, { ...context, currency: 'GBP' })).toBeNull();
     });
 
-    it('stores the contract unit price even when the variant has its own price, and clears stale lines', async() => {
+    it('uses the displayed contract price for additions and quantity changes, and clears stale lines', async() => {
         basket.usePricingContext('company-a');
-        await basket.addProduct({ product, pricing: context, quantityDelta: 2 });
+        const displayed = withContractPricing(product, context);
+        // The basket only needs the resolved unit price, even when the variant carries its own price.
+        await basket.addProduct({ product: { ...displayed, data: {} }, quantityDelta: 1 });
+        await basket.addProduct({ product: basket.model.value.lineItems[0]!.product, quantityDelta: 1 });
         expect(basket.subtotal.value).toBe(160);
         const stored = JSON.parse(localStorage.getItem('basket')!);
         expect(stored.lineItems[0].product.salesPrice).toBe(80);
@@ -54,7 +57,8 @@ describe('product-level contract pricing', () => {
         expect(basket.itemsCount.value).toBe(2);
         basket.usePricingContext('company-b');
         expect(basket.itemsCount.value).toBe(0);
-        expect(await basket.addProduct({ product, pricing: { ...context, currency: 'GBP' }, quantityDelta: 1 })).toBe(false);
+        const unavailable = withContractPricing(product, { ...context, currency: 'GBP' });
+        await basket.addProduct({ product: unavailable, quantityDelta: 1 });
         expect(basket.itemsCount.value).toBe(0);
         basket.usePricingContext();
     });
