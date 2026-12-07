@@ -3,6 +3,7 @@ export type DatasetBooleanKey =
     | 'hideSoldOutProducts'
     | 'userClassificationFilters'
     | 'showProductRelevanceScore'
+    | 'b2bPricing'
     | 'B2bRecommendations'
     | 'showVariantsBadge'
     | 'similarProductsOnPdp'
@@ -33,6 +34,11 @@ export const datasetFeatureFields: Array<{ key: DatasetBooleanKey; label: string
         key: 'showProductRelevanceScore',
         label: 'Show product relevance score in search',
         description: 'Expose relevance score data in the search experience.',
+    },
+    {
+        key: 'b2bPricing',
+        label: 'B2B contract pricing',
+        description: 'Use active product prices for the selected customer, company and currency.',
     },
     {
         key: 'B2bRecommendations',

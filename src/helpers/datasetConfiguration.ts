@@ -67,6 +67,7 @@ export function normalizeDatasetConfiguration(dataset: DatasetNormalizationInput
         userClassificationFilters: dataset.userClassificationFilters ?? false,
         recommendationsMinutesAgo: dataset.recommendationsMinutesAgo ?? 20160,
         showProductRelevanceScore: dataset.showProductRelevanceScore ?? false,
+        b2bPricing: dataset.b2bPricing ?? false,
         B2bRecommendations: dataset.B2bRecommendations ?? false,
         showVariantsBadge: dataset.showVariantsBadge ?? false,
         similarProductsOnPdp: dataset.similarProductsOnPdp ?? false,

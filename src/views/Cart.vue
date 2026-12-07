@@ -117,9 +117,11 @@
                 {{ $format(lineTotal(item)) }}
               </p>
               <div class="mt-2 text-sm text-slate-500">
-                <p>Each: {{ $format(item.product.salesPrice) }}</p>
+                <p v-if="hasDisplayPrice(item.product.salesPrice)">
+                  Each: {{ $format(item.product.salesPrice) }}
+                </p>
                 <p
-                  v-if="item.product.salesPrice !== item.product.listPrice"
+                  v-if="item.product.salesPrice !== item.product.listPrice && hasDisplayPrice(item.product.listPrice)"
                   class="line-through"
                 >
                   Was {{ $format(item.product.listPrice) }}
@@ -161,7 +163,10 @@
             <h4 class="text-3xl font-semibold text-slate-900">
               {{ $format(cartTotal) }}
             </h4>
-            <p class="mt-1 text-sm text-slate-500">
+            <p
+              v-if="hasDisplayPrice(cartTotal)"
+              class="mt-1 text-sm text-slate-500"
+            >
               including VAT
             </p>
           </div>
@@ -237,7 +242,8 @@ import ProductTile from '../components/ProductTile.vue';
 import { computed, ref, watch } from 'vue';
 import { PersonalProductRecommendationBuilder, PopularProductsBuilder, PurchasedWithMultipleProductsBuilder, type ProductRecommendationResponse } from '@relewise/client';
 import contextStore from '@/stores/context.store';
-import basketService, { type ILineItem } from '@/services/basket.service';
+import basketService, { type ILineItem, lineTotal } from '@/services/basket.service';
+import { hasDisplayPrice } from '@/plugins/formatting';
 import trackingService from '@/services/tracking.service';
 import Image from '@/components/Image.vue';
 import { globalProductRecommendationFilters } from '@/stores/globalProductFilters';
@@ -373,10 +379,6 @@ function productMeta(item: ILineItem) {
     const variantName = item.product.variant?.displayName?.trim();
     const label = variantName && variantName !== item.product.displayName ? variantName : item.product.variant?.variantId;
     return label ? `Variant: ${label}` : '';
-}
-
-function lineTotal(item: ILineItem) {
-    return (item.product.salesPrice ?? 0) * item.quantity;
 }
 
 function getCartProductIds() {

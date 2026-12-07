@@ -81,7 +81,7 @@ async function search() {
         .pagination(p => p.setPage(page.value).setPageSize(40))
         .filters(f => {
             f.addProductEngagementFilter({ isFavorite: true });
-            contextStore.companyAssortmentFilter(f);
+            contextStore.catalogFilters(f);
         }), contextStore.context.value);
 
     const searcher = await contextStore.getSearcher();

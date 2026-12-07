@@ -1,3 +1,5 @@
+import { addBestPriceFacet } from './bestPriceSearch';
+import type { PricingContext } from './contractPricing';
 import { facetConfig, type FacetContext } from '@/facetConfig';
 import contextStore from '@/stores/context.store';
 import { type BrandFacetResult, type CategoryFacetResult, type CategoryHierarchyFacetResult, type CategoryNameAndId, type CategoryPath, type ContentAssortmentFacetResult, type ContentDataBooleanValueFacetResult, type ContentDataDoubleRangeFacetResult, type ContentDataDoubleRangesFacetResult, type ContentDataDoubleValueFacetResult, type ContentDataIntegerValueFacetResult, type ContentDataObjectFacetResult, type ContentDataStringValueFacetResult, type DataObjectBooleanValueFacetResult, type DataObjectDoubleRangeFacetResult, type DataObjectDoubleRangesFacetResult, type DataObjectDoubleValueFacetResult, type DataObjectFacetResult, type DataObjectStringValueFacetResult, type DataSelectionStrategy, type FacetBuilder, type PriceRangeFacetResult, type PriceRangesFacetResult, type ProductAssortmentFacetResult, type ProductCategoryAssortmentFacetResult, type ProductCategoryDataBooleanValueFacetResult, type ProductCategoryDataDoubleRangeFacetResult, type ProductCategoryDataDoubleRangesFacetResult, type ProductCategoryDataDoubleValueFacetResult, type ProductCategoryDataObjectFacetResult, type ProductCategoryDataStringValueFacetResult, type ProductDataBooleanValueFacetResult, type ProductDataDoubleRangeFacetResult, type ProductDataDoubleRangesFacetResult, type ProductDataDoubleValueFacetResult, type ProductDataIntegerValueFacetResult, type ProductDataObjectFacetResult, type ProductDataStringValueFacetResult, type RecentlyPurchasedFacetResult, type VariantSpecificationFacetResult } from '@relewise/client';
@@ -7,7 +9,9 @@ type allFacetResultTypes = (ProductAssortmentFacetResult | ContentAssortmentFace
 export function getFacets(
     context: FacetContext,
     facetBuilder: FacetBuilder,
-    filters: Record<string, string | string[]>) {
+    filters: Record<string, string | string[]>,
+    pricing?: PricingContext,
+) {
 
     const facetsToAdd = facetConfig.filter(x => x.contexts.includes(context));
 
@@ -29,7 +33,8 @@ export function getFacets(
             addContentDataStringFacet(facetToAdd.dataKey, facetBuilder, filters);
             break;
         case 'SalesPrice':
-            addSalesPriceFacet(facetBuilder, filters);
+            if (pricing) addBestPriceFacet(facetBuilder, filters, pricing);
+            else addSalesPriceFacet(facetBuilder, filters);
             break;
         case 'DataDouble':
             addDataDoubleFacet(facetToAdd.dataKey, facetToAdd.dataSelectionStrategy, facetBuilder, filters);
@@ -67,6 +72,7 @@ export function getFacetSettings(facetResult: allFacetResultTypes, context?: Fac
             console.error('Could not find configuration for facet result');
             return;
         }
+        if (facetResult.key === 'Prices' && 'items' in facetResult) return facetConfig.find(x => x.type === 'SalesPrice');
         return facetConfig.find(x => facetResult.key === x.dataKey);
     default:
         console.error(`Could not get facet configuration for result with field '${facetResult.field}'`);
