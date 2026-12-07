@@ -1,12 +1,13 @@
 import { withContractPricing } from '@/helpers/contractPricing';
 import contextStore from '@/stores/context.store';
 import { findImage } from '@/helpers/imageHelper';
+import { formatPrice } from '@/plugins/formatting';
 import type { ProductResult } from '@relewise/client';
 import type { ProductTemplateExtensions } from '@relewise/web-components';
 
 export const WebComponentProductTemplate = (
     rawProduct: ProductResult,
-    { html, helpers }: ProductTemplateExtensions,
+    { html }: ProductTemplateExtensions,
     placeholder?: string,
 ) => {
     const pricing = contextStore.pricingContext;
@@ -178,8 +179,8 @@ export const WebComponentProductTemplate = (
                 </div>
                 <div class="price-container">
                     <p>
-                        <span class="sales-price">${helpers.formatPrice(product.salesPrice)}</span>
-                        ${product.salesPrice !== product.listPrice && product.listPrice !== null && product.listPrice !== undefined ? html`<span class="list-price">${helpers.formatPrice(product.listPrice)}</span>` : ''}
+                        <span class="sales-price">${formatPrice(product.salesPrice)}</span>
+                        ${product.salesPrice !== product.listPrice && product.listPrice !== null && product.listPrice !== undefined ? html`<span class="list-price">${formatPrice(product.listPrice)}</span>` : ''}
                     </p>
                 </div>
             </div>

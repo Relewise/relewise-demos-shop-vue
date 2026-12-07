@@ -7,6 +7,10 @@ export interface ILineItem {
     quantity: number;
 }
 
+export function lineTotal({ product, quantity }: ILineItem): number | null {
+    return product.salesPrice == null ? null : product.salesPrice * quantity;
+}
+
 export interface IBasket {
     lineItems: ILineItem[];
     pricingContext?: string;
@@ -53,8 +57,16 @@ class BasketService {
     }
 
     get subtotal() {
-        return computed(() => this.state.model.lineItems
-            .reduce((sum, item) => sum + (item.product.salesPrice ?? 0) * item.quantity, 0));
+        return computed(() => {
+            let subtotal = 0;
+            for (const item of this.state.model.lineItems) {
+                const total = lineTotal(item);
+                // A partial sum would present an unpriced item as free.
+                if (total == null) return null;
+                subtotal += total;
+            }
+            return subtotal;
+        });
     }
 
     get hasItems() {
