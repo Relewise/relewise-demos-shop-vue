@@ -167,7 +167,7 @@ export async function streamConversationalSearch(
     receive: (event: AgUiEvent) => void,
     abortSignal?: AbortSignal,
 ) {
-    const response = await fetch(`${apiBaseUrl}/api/${datasetId}/conversational-search/v2`, {
+    const response = await fetch(`${apiBaseUrl}/api/${datasetId}/conversational-search`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
