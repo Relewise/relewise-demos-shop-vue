@@ -14,7 +14,7 @@
           v-if="result && result.hits > 0"
           class="ml-4 text-sm lg:text-base whitespace-nowrap"
         >
-          Showing {{ (page * 40) - 39 }} - {{ result?.hits < 40 ? result?.hits : page * 40 }} of {{
+          Showing {{ (page * 40) - 39 }} - {{ Math.min(result.hits, page * 40) }} of {{
             result?.hits }} products </span>
       </div>
 
@@ -23,7 +23,7 @@
         v-if="filters.sort != null"
         v-model="filters.sort"
         type="Product"
-        @change="search"
+        @change="navigateToPage(1)"
       />
     </div>
 
@@ -58,8 +58,8 @@
           :filters="filters"
           :facets="result?.facets"
           context="Category"
-          @search="search"
-          @reset="resetFacetPage"
+          @search="navigateToPage(1)"
+          @reset="navigateToPage(1)"
         />
       </div>
       <div class="w-full lg:w-4/5">
@@ -92,9 +92,10 @@
 
           <div class="py-3 flex justify-center mt-10">
             <Pagination
-              v-model.sync="page"
               v-model:total="result.hits"
+              :model-value="page"
               :page-size="40"
+              @update:model-value="navigateToPage"
             />
           </div>
         </div>
@@ -132,13 +133,12 @@ import Facets from '../components/Facets.vue';
 import { ref, type Ref, watch } from 'vue';
 import { ProductSearchBuilder, type ProductSearchResponse, ProductCategorySearchBuilder, type ProductCategorySearchResponse, type CategoryResult, type CategoryHierarchyFacetResult, type CategoryHierarchyFacetResultCategoryNode, type CategoryNameAndIdResult, type RetailMediaResultPlacementResultEntity } from '@relewise/client';
 import contextStore from '@/stores/context.store';
-import { useRoute } from 'vue-router';
-import trackingService from '@/services/tracking.service';
+import { RouterLink, useRoute } from 'vue-router';
 import router from '@/router';
+import trackingService from '@/services/tracking.service';
 import type { ProductWithType } from '@/types';
 import breakpointService from '@/services/breakpoint.service';
 import Sorting from '../components/Sorting.vue';
-import { RouterLink } from 'vue-router';
 import { findCategoryById } from '@/helpers/categoryHelper';
 import { addRelevanceModifiers } from '@/helpers/relevanceModifierHelper';
 import { getFacets } from '@/helpers/facetHelper';
@@ -165,6 +165,16 @@ let searchRevision = 0;
 
 async function init() {
     const id = route.params.id;
+    if (route.query.open === '1' || !id || Array.isArray(id)) return;
+
+    const { page: rawPage, sort, ...facets } = route.query;
+    const requestedPage = typeof rawPage === 'string' ? Number(rawPage) : 1;
+    page.value = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    filters.value = { sort: typeof sort === 'string' ? sort : '' };
+    for (const [key, value] of Object.entries(facets)) {
+        filters.value[key] = Array.isArray(value) ? value.map(v => v ?? '') : [value ?? ''];
+    }
+
     parentCategoryId.value = Array.isArray(route.params.parent)
         ? route.params.parent[0]
         : route.params.parent;
@@ -176,15 +186,12 @@ async function init() {
     // We never want to go any deeper than a third level category
     renderCatoryLinks.value = !grandParentCategoryId.value && (!parentCategoryId.value || contextStore.context.value.allowThirdLevelCategories);
 
-    if (id && !Array.isArray(id) && id !== categoryId.value) {
-        trackingService.trackProductCategoryView(id);
+    const categoryChanged = id !== categoryId.value;
+    categoryId.value = id;
+    void search();
 
-        const facets = new URLSearchParams(window.location.search);
-        facets.forEach((value, key) => {
-            if (key === 'sort') { filters.value.sort = value; return; }
-            const existing = filters.value[key];
-            existing && Array.isArray(existing) ? existing.push(value) : filters.value[key] = [value];
-        });
+    if (categoryChanged) {
+        trackingService.trackProductCategoryView(id);
 
         const request = new ProductCategorySearchBuilder(contextStore.defaultSettings)
             .setSelectedCategoryProperties({ displayName: true })
@@ -196,6 +203,7 @@ async function init() {
 
         const searcher = contextStore.getSearcher();
         const response: ProductCategorySearchResponse | undefined = await searcher.searchProductCategories(request);
+        if (id !== categoryId.value) return;
         contextStore.assertApiCall(response);
 
         if (response?.results) {
@@ -231,37 +239,20 @@ async function init() {
 
             }
         }
-
-        categoryId.value = id;
-        search();
     }
 }
 
-init();
-
-watch(route, () => {
-    if (route.query.open !== '1')
-        init();
-});
-
-watch(page, async() => {
-    await search();
-});
+watch(route, init, { immediate: true });
 
 watch(breakpointService.active, () => {
-    if (route.query.open !== '1')
-        search();
+    if (route.query.open !== '1' && categoryId.value)
+        void search();
 });
 
-function resetFacetPage() {
-    delete filters.value.page;
-
-    // Changing the page already triggers a search through its watcher.
-    if (page.value !== 1) {
-        page.value = 1;
-    } else {
-        void search();
-    }
+function navigateToPage(nextPage: number) {
+    const query = { ...filters.value };
+    if (nextPage > 1) query.page = String(nextPage);
+    void router.push({ path: route.path, query });
 }
 
 async function search() {
@@ -308,9 +299,6 @@ async function search() {
             }
         }), contextStore.context.value)
         .build();
-
-    const query = { ...filters.value };
-    await router.push({ path: route.path, query: query, replace: true });
 
     const searcher = contextStore.getSearcher();
     const response: ProductSearchResponse | undefined = await searcher.searchProducts(request);
