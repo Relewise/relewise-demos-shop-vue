@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import {
-    PencilSquareIcon,
-    XMarkIcon,
-} from '@heroicons/vue/24/outline';
-import { PaperAirplaneIcon as PaperAirplaneSolidIcon } from '@heroicons/vue/24/solid';
+import { PencilSquareIcon, XMarkIcon, PaperAirplaneIcon } from '@heroicons/vue/24/outline';
 import { DataValueFactory, PurchasedWithProductBuilder, type ProductResult, type SelectedVariantPropertiesSettings } from '@relewise/client';
 import { toast } from 'vue-sonner';
 import contextStore from '@/stores/context.store';
@@ -51,16 +47,14 @@ type PurchasedWithEntry = {
 };
 type ChatEntry = TextEntry | ShoppingEntry | ProductDetailEntry | PurchasedWithEntry;
 
-const emit = defineEmits<{
-    openSearch: [query: string];
-    closed: [];
-    resumed: [];
-}>();
-
-const open = ref(false);
+const props = defineProps<{ active: boolean }>();
+const emit = defineEmits<{ resume: [], back: [] }>();
 const suspendedForProduct = ref(false);
-let savedConversationScroll = 0;
-const input = ref('');
+// Sending clears the composer, but the submitted query still belongs to Search.
+// An explicitly cleared draft ('') is different from a sent message (null).
+const input = ref<string | null>('');
+const submittedQuery = ref('');
+const query = computed(() => input.value ?? submittedQuery.value);
 const entries = ref<ChatEntry[]>([]);
 const state = ref<ConversationalSearchState>({ searchTerm: '', filters: {} });
 const loading = ref(false);
@@ -71,71 +65,53 @@ const inputElement = ref<HTMLInputElement | null>(null);
 
 let threadId = crypto.randomUUID();
 let abortController = new AbortController();
-let bodyScrollPosition = 0;
-let bodyScrollLocked = false;
 let pendingPurchasedWithProduct: ConversationalSearchProduct | undefined;
 const handledBagOperations = new Set<string>();
 
 const canUseConversationalSearch = computed(() => contextStore.isConfigured.value);
 
+const isWelcome = computed(() => entries.value.length === 1 && entries.value[0]?.role === 'assistant');
+
 function openWithPrompt(prompt: string) {
     suspendedForProduct.value = false;
-    open.value = true;
-    error.value = '';
-    input.value = prompt.trim();
-
-    if (entries.value.length === 0) {
+    if (query.value !== prompt) {
+        input.value = prompt;
+    }
+    if (!entries.value.length) {
         entries.value.push(welcomeMessage());
     }
-
-    focusInput();
 }
-
-defineExpose({ openWithPrompt, resetConversation });
 
 function navigateToProduct() {
-    savedConversationScroll = scrollContainer.value?.scrollTop ?? 0;
     suspendedForProduct.value = true;
-    open.value = false;
-    emit('closed');
 }
 
-async function resumeConversation() {
+function resumeConversation() {
     suspendedForProduct.value = false;
-    open.value = true;
-    emit('resumed');
-    await nextTick();
-    scrollContainer.value?.scrollTo({ top: savedConversationScroll });
-    focusInput();
-}
-
-function close() {
-    open.value = false;
-    suspendedForProduct.value = false;
-    clearConversation();
-    emit('closed');
-}
-
-function switchToSearch() {
-    suspendedForProduct.value = false;
-    const query = input.value || state.value.searchTerm;
-    open.value = false;
-    unlockBodyScroll();
-    emit('openSearch', query);
+    emit('resume');
 }
 
 function resetConversation() {
+    suspendedForProduct.value = false;
     clearConversation();
     focusInput();
 }
 
+function endSearch() {
+    if (!suspendedForProduct.value) {
+        clearConversation();
+    }
+}
+
+defineExpose({ openWithPrompt, endSearch, query });
+
 function clearConversation() {
-    suspendedForProduct.value = false;
     abortController.abort();
     abortController = new AbortController();
     threadId = crypto.randomUUID();
     handledBagOperations.clear();
     pendingPurchasedWithProduct = undefined;
+    submittedQuery.value = '';
     input.value = '';
     error.value = '';
     loading.value = false;
@@ -145,13 +121,14 @@ function clearConversation() {
 }
 
 async function submit() {
-    const content = input.value.trim();
+    const content = input.value?.trim();
     if (!content || loading.value || !canUseConversationalSearch.value) {
         return;
     }
 
     entries.value.push({ id: crypto.randomUUID(), role: 'user', content });
-    input.value = '';
+    submittedQuery.value = content;
+    input.value = null;
     await run();
 }
 
@@ -436,164 +413,189 @@ async function scrollToBottom() {
 }
 
 function focusInput() {
-    if (open.value) {
-        nextTick(() => inputElement.value?.focus());
-    }
+    nextTick(() => {
+        if (props.active) inputElement.value?.focus({ preventScroll: true });
+    });
 }
 
-function lockBodyScroll() {
-    bodyScrollPosition = window.scrollY;
-    bodyScrollLocked = true;
-    window.document.documentElement.classList.add('overflow-hidden');
-    window.document.body.classList.add('overflow-hidden');
-    window.document.body.classList.add('xl:pr-[17px]');
-    window.document.body.style.position = 'fixed';
-    window.document.body.style.top = `-${bodyScrollPosition}px`;
-    window.document.body.style.width = '100%';
-}
-
-function unlockBodyScroll() {
-    if (!bodyScrollLocked) {
-        return;
-    }
-
-    bodyScrollLocked = false;
-    window.document.documentElement.classList.remove('overflow-hidden');
-    window.document.body.classList.remove('overflow-hidden');
-    window.document.body.classList.remove('xl:pr-[17px]');
-    window.document.body.style.removeProperty('position');
-    window.document.body.style.removeProperty('top');
-    window.document.body.style.removeProperty('width');
-    window.scrollTo(0, bodyScrollPosition);
-}
-
-watch(open, value => {
-    if (value) {
-        lockBodyScroll();
-        focusInput();
-    }
-    else {
-        unlockBodyScroll();
-    }
+watch(() => props.active, active => {
+    if (active) focusInput();
 });
 
-onBeforeUnmount(() => {
-    abortController.abort();
-    unlockBodyScroll();
-});
+onBeforeUnmount(() => abortController.abort());
 </script>
 
 <template>
-    <Teleport to="#modal">
-        <button
-            v-if="suspendedForProduct && !open"
+  <Teleport to="#modal">
+    <button
+      v-if="suspendedForProduct && !active"
+      type="button"
+      class="fixed bottom-5 right-5 z-[1002] rounded-full bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-lg hover:bg-brand-700"
+      @click="resumeConversation"
+    >
+      Back to Shopping Assistant
+    </button>
+  </Teleport>
+  <Transition name="assistant">
+    <div
+      v-show="active"
+      class="z-10 col-start-1 row-start-2 min-h-0 bg-white/25 px-2 pb-12 pt-2 backdrop-blur-[2px] xl:px-0"
+      @click.self="emit('back')"
+    >
+      <section
+        class="conversation container mx-auto flex max-h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/15"
+        aria-label="Shopping Assistant"
+      >
+        <div class="flex shrink-0 items-center gap-1 px-4 py-2 text-sm">
+          <span class="font-medium text-slate-900">Chat</span>
+          <button
             type="button"
-            class="fixed bottom-5 right-5 z-[1002] rounded-full bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-lg hover:bg-brand-700"
-            @click="resumeConversation">
-            Back to Shopping Assistant
-        </button>
-        <div v-if="open" class="modal">
-            <section class="flex h-full w-full flex-col bg-white">
-                <nav class="sticky top-0 z-10 border-b border-slate-200 bg-white px-2" aria-label="Discovery mode">
-                    <div class="container mx-auto flex items-center gap-2 xl:px-0">
-                        <div class="flex min-w-0" role="tablist">
-                            <button type="button" role="tab" aria-selected="false"
-                                class="flex-1 rounded-none border-b-2 border-transparent bg-transparent px-4 py-3 text-sm font-semibold text-slate-600 shadow-none hover:border-slate-300 hover:text-slate-900"
-                                @click="switchToSearch">
-                                Search
-                            </button>
-                            <button type="button" role="tab" aria-selected="true"
-                                class="flex-1 whitespace-nowrap rounded-none border-b-2 border-brand-500 bg-transparent px-4 py-3 text-sm font-semibold text-brand-700 shadow-none">
-                                <span class="sm:hidden">Assistant</span>
-                                <span class="hidden sm:inline">Shopping Assistant</span>
-                            </button>
-                        </div>
-                        <div class="grow"></div>
-                        <button type="button"
-                            class="inline-flex shrink-0 items-center gap-2 rounded-full bg-transparent px-2 py-2 text-slate-500 shadow-none hover:bg-slate-100 hover:text-slate-800 sm:px-3"
-                            title="New conversation" aria-label="Start a new conversation" @click="resetConversation">
-                            <PencilSquareIcon class="h-5 w-5" />
-                            <span class="hidden text-sm font-semibold sm:inline">New conversation</span>
-                        </button>
-                        <button type="button"
-                            class="shrink-0 rounded-full bg-transparent p-2 text-slate-500 shadow-none hover:bg-slate-100 hover:text-slate-800"
-                            title="Close" aria-label="Close shopping assistant" @click="close">
-                            <XMarkIcon class="h-6 w-6" />
-                        </button>
-                    </div>
-                </nav>
-
-                <div ref="scrollContainer" class="flex-1 overflow-y-auto">
-                    <div class="container mx-auto flex flex-col gap-5 px-2 py-6 xl:px-0">
-                        <template v-for="entry in entries" :key="entry.id">
-                            <article v-if="entry.role !== 'activity'" class="flex"
-                                :class="entry.role === 'user' ? 'justify-end' : 'justify-start'">
-                                <p v-if="entry.content"
-                                    class="max-w-[min(38rem,90%)] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-6 shadow-sm"
-                                    :class="entry.role === 'user' ? 'rounded-br-sm bg-brand-600 text-white' : 'rounded-bl-sm bg-white text-slate-700'">
-                                    {{ entry.content }}
-                                </p>
-                            </article>
-
-                            <ConversationalSearchShoppingResults v-else-if="entry.activityType === 'SHOPPING_RESULTS'"
-                                :activity="entry.content" :currency="contextStore.currencyCode.value"
-                                :language="contextStore.language.value" :loading="loading || !!(entry.content.groupId && !state.searches?.some(group => group.id === entry.content.groupId))"
-                                :filters-visible="filtersVisible[entry.id] ?? false"
-                                @update:filters-visible="filtersVisible[entry.id] = $event"
-                                @refine="refine(entry, $event)" @add="addProductToBasket" @navigate="navigateToProduct" />
-
-                            <ConversationalSearchProductDetail v-else-if="entry.activityType === 'PRODUCT_DETAIL'"
-                                :activity="entry.content" :language="contextStore.language.value"
-                                @add="addProductToBasket" @navigate="navigateToProduct" />
-
-                            <ConversationalSearchPurchasedWith v-else-if="entry.activityType === 'PURCHASED_WITH'"
-                                :products="entry.content.products" :currency="entry.content.currency"
-                                :language="contextStore.language.value" @add="addProductToBasket" @navigate="navigateToProduct" />
-                        </template>
-
-                        <div v-if="loading && !entries.some(entry => entry.role === 'assistant' && !entry.content)"
-                            class="flex w-fit items-center gap-2 rounded-2xl bg-white px-4 py-3 text-sm text-slate-500 shadow-sm">
-                            <span class="h-2 w-2 animate-pulse rounded-full bg-brand-500" /> Thinking…
-                        </div>
-                    </div>
-                </div>
-
-                <form class="border-t border-slate-200 bg-white px-2 py-4" @submit.prevent="submit">
-                    <div class="container mx-auto xl:px-0">
-                        <p v-if="error"
-                            class="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                            {{ error }}
-                        </p>
-                        <div
-                            class="flex items-center gap-2 rounded-full border border-slate-200 bg-white p-1.5 pl-4 shadow-sm focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-100">
-                            <input ref="inputElement" v-model="input" type="text"
-                                class="min-w-0 flex-1 !border-0 !bg-transparent !p-0 !shadow-none focus:!ring-0"
-                                placeholder="Describe what you are looking for…" :disabled="loading">
-                            <button type="submit"
-                                class="inline-flex shrink-0 items-center justify-center rounded-full bg-brand-600 text-white hover:bg-brand-700 disabled:bg-slate-300"
-                                :disabled="loading || !input.trim()" title="Send" aria-label="Send message">
-                                <PaperAirplaneSolidIcon class="h-5 w-5"
-                                    :class="loading || !input.trim() ? 'text-slate-600' : 'text-white'" />
-                            </button>
-                        </div>
-                    </div>
-                </form>
-            </section>
+            aria-label="Start a new conversation"
+            title="New conversation"
+            class="rounded-full bg-transparent p-2 text-slate-500 shadow-none hover:bg-slate-100"
+            @click="resetConversation"
+          >
+            <PencilSquareIcon class="size-4" />
+          </button>
+          <button
+            type="button"
+            class="ml-auto bg-transparent p-1 font-normal text-xs text-slate-600 shadow-none hover:underline"
+            @click="emit('back')"
+          >
+            Back to search
+          </button>
         </div>
-    </Teleport>
+        <div
+          v-if="isWelcome"
+          class="h-16 shrink"
+        />
+        <div
+          v-else
+          ref="scrollContainer"
+          class="min-h-0 overflow-y-auto overscroll-contain"
+        >
+          <div class="flex flex-col gap-5 px-4 pb-5">
+            <template
+              v-for="entry in entries"
+              :key="entry.id"
+            >
+              <article
+                v-if="entry.role !== 'activity'"
+                class="flex"
+                :class="entry.role === 'user' ? 'justify-end' : 'justify-start'"
+              >
+                <p
+                  v-if="entry.content"
+                  class="max-w-[min(38rem,90%)] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-6 shadow-sm"
+                  :class="entry.role === 'user' ? 'rounded-br-sm bg-brand-600 text-white' : 'rounded-bl-sm bg-white text-slate-700'"
+                >
+                  {{ entry.content }}
+                </p>
+              </article>
+
+              <ConversationalSearchShoppingResults
+                v-else-if="entry.activityType === 'SHOPPING_RESULTS'"
+                :activity="entry.content"
+                :currency="contextStore.currencyCode.value"
+                :language="contextStore.language.value"
+                :loading="loading || !!(entry.content.groupId && !state.searches?.some(group => group.id === entry.content.groupId))"
+                :filters-visible="filtersVisible[entry.id] ?? false"
+                @update:filters-visible="filtersVisible[entry.id] = $event"
+                @refine="refine(entry, $event)"
+                @add="addProductToBasket"
+                @navigate="navigateToProduct"
+              />
+
+              <ConversationalSearchProductDetail
+                v-else-if="entry.activityType === 'PRODUCT_DETAIL'"
+                :activity="entry.content"
+                :language="contextStore.language.value"
+                @add="addProductToBasket"
+                @navigate="navigateToProduct"
+              />
+
+              <ConversationalSearchPurchasedWith
+                v-else-if="entry.activityType === 'PURCHASED_WITH'"
+                :products="entry.content.products"
+                :currency="entry.content.currency"
+                :language="contextStore.language.value"
+                @add="addProductToBasket"
+                @navigate="navigateToProduct"
+              />
+            </template>
+
+            <div
+              v-if="loading && !entries.some(entry => entry.role === 'assistant' && !entry.content)"
+              class="flex w-fit items-center gap-2 rounded-2xl bg-white px-4 py-3 text-sm text-slate-500 shadow-sm"
+            >
+              <span class="h-2 w-2 animate-pulse rounded-full bg-brand-500" /> Thinking…
+            </div>
+          </div>
+        </div>
+
+        <form
+          class="shrink-0 border-t border-slate-200 px-3 py-2 focus-within:border-brand-300 sm:px-5"
+          @submit.prevent="submit"
+        >
+          <p
+            v-if="error"
+            class="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+          >
+            {{ error }}
+          </p>
+          <div
+            class="flex items-center gap-3"
+          >
+            <input
+              ref="inputElement"
+              v-model="input"
+              type="text"
+              class="min-w-0 flex-1 !border-0 !bg-transparent !p-0 !shadow-none focus:!ring-0"
+              placeholder="Describe what you are looking for…"
+              :disabled="loading"
+            >
+            <button
+              v-if="input"
+              type="button"
+              aria-label="Clear draft"
+              class="shrink-0 rounded-full bg-transparent p-2 text-slate-500 shadow-none hover:bg-slate-100"
+              @click="input = ''; focusInput()"
+            >
+              <XMarkIcon class="size-4" />
+            </button>
+            <button
+              type="submit"
+              class="inline-flex shrink-0 items-center justify-center size-10 rounded-md brand-action p-0 hover:opacity-90 disabled:bg-slate-100 disabled:text-slate-400"
+              :disabled="loading || !input?.trim()"
+              title="Send"
+              aria-label="Send message"
+            >
+              <PaperAirplaneIcon class="size-5 -rotate-45" />
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </Transition>
 </template>
 
 <style scoped>
-.modal {
-    background-color: #fff;
-    height: calc(100% - var(--header-height, 132px) + 1px);
-    isolation: isolate;
-    left: 0;
-    overflow: hidden;
-    position: fixed;
-    scrollbar-gutter: stable;
-    top: calc(var(--header-height, 132px) - 1px);
-    width: 100%;
-    z-index: 1001;
+@media (prefers-reduced-motion: no-preference) {
+    .assistant-enter-active, .assistant-leave-active {
+        transition: opacity 160ms ease;
+    }
+
+    .assistant-enter-active .conversation, .assistant-leave-active .conversation {
+        transition: transform 180ms ease-out;
+        transform-origin: top;
+    }
+
+    .assistant-enter-from, .assistant-leave-to {
+        opacity: 0;
+    }
+
+    .assistant-enter-from .conversation, .assistant-leave-to .conversation {
+        transform: translateY(-8px) scale(.99);
+    }
 }
 </style>

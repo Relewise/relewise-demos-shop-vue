@@ -158,7 +158,6 @@ function clearNavigation() {
   <Header
     :logo-url="branding?.logoUrl"
     :line-items-count="lineItemsCount"
-    :has-child-categories="hasChildCategories"
     :main-categories="mainCategories"
   />
 
@@ -194,29 +193,5 @@ function clearNavigation() {
 .fade-enter-from,
 .fade-leave-to {
     opacity: 0;
-}
-
-.navigationmodal {
-    background-color: #fff;
-    border-top: 1px solid #f1f5f9;
-    overflow: hidden;
-    position: fixed;
-    z-index: 1000;
-    top: var(--header-height, 131px);
-    left: 0;
-    width: 100%;
-
-    .backdrop {
-        background: linear-gradient(180deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.1));
-        position: fixed;
-        z-index: 1;
-        left: 0;
-        width: 100%;
-        height: calc(100% - var(--header-height, 131px));
-    }
-
-    .modalcontent {
-        z-index: 1002;
-    }
 }
 </style>

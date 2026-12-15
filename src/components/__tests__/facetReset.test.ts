@@ -1,10 +1,17 @@
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import type { ProductSearchRequest, SearchRequestCollection } from '@relewise/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import router from '@/router';
 import SearchOverlay from '@/components/SearchOverlay.vue';
+import contextStore from '@/stores/context.store';
+import { routeConversationalSearch } from '@/helpers/conversationalSearchApi';
 import Category from '@/views/Category.vue';
 import { facetConfig } from '@/facetConfig';
+
+vi.mock('@/helpers/conversationalSearchApi', () => ({
+    routeConversationalSearch: vi.fn(),
+    streamConversationalSearch: vi.fn(),
+}));
 
 const api = vi.hoisted(() => ({
     batch: vi.fn<(request: SearchRequestCollection) => Promise<unknown>>(),
@@ -33,6 +40,7 @@ vi.mock('@/stores/context.store', async() => {
     return {
         default: {
             context: ref({ contentSearch: true }),
+            activeContextRevision: ref(0),
             defaultSettings: { language: 'en', currency: 'EUR', user: {}, displayedAtLocation: 'Test' },
             selectedProductProperties: {},
             selectedContentProperties: {},
@@ -94,6 +102,90 @@ beforeEach(async() => {
 afterEach(() => {
     wrapper?.unmount();
     vi.unstubAllGlobals();
+});
+
+it('opens an editable assistant draft over the results and respects Back to search', async() => {
+    const context = contextStore.context.value;
+    const enabled = context.conversationalSearchEnabled;
+    context.conversationalSearchEnabled = true;
+    const modal = document.createElement('div');
+    modal.id = 'modal';
+    document.body.append(modal);
+    const panel = new DOMWrapper(modal);
+    try {
+        api.batch.mockResolvedValue(searchResponse(withProducts));
+        vi.mocked(routeConversationalSearch).mockResolvedValue({ mode: 'conversation', reason: '', source: 'test', elapsedMs: 1 });
+        wrapper = mount(SearchOverlay, { attachTo: document.body, global: { plugins: [router] } });
+        const search = wrapper.get<HTMLInputElement>('input');
+        search.element.focus();
+        await search.setValue('find me a tv');
+        await flushPromises();
+        await search.trigger('keydown.enter');
+        await flushPromises();
+        const results = panel.get('#search-result-overlay');
+        results.element.scrollTo = vi.fn();
+        expect(results.isVisible()).toBe(true);
+        expect(results.element.hasAttribute('inert')).toBe(true);
+        expect(panel.get<HTMLInputElement>('form input').element.value).toBe('find me a tv');
+        await panel.findAll('button').find(button => button.text() === 'Back to search')!.trigger('click');
+        await search.setValue('find me a tv for gaming');
+        await search.trigger('keydown.enter');
+        await flushPromises();
+        expect(routeConversationalSearch).toHaveBeenCalledTimes(1);
+        expect(results.element.hasAttribute('inert')).toBe(false);
+    } finally {
+        modal.remove();
+        context.conversationalSearchEnabled = enabled;
+    }
+});
+
+it('preserves unchanged results and searches once for an edited assistant draft', async() => {
+    const context = contextStore.context.value;
+    const enabled = context.conversationalSearchEnabled;
+    context.conversationalSearchEnabled = true;
+    const modal = document.createElement('div');
+    modal.id = 'modal';
+    document.body.append(modal);
+    const panel = new DOMWrapper(modal);
+    try {
+        api.batch.mockResolvedValue(searchResponse(withProducts));
+        await router.push('/?open=1&term=shoes&sort=Popular&page=2&Brand=a');
+        wrapper = mount(SearchOverlay, { global: { plugins: [router] } });
+        await flushPromises();
+        const url = router.currentRoute.value.fullPath;
+        const [search, assistant] = panel.findAll('[role="tab"]');
+        const results = panel.get('#search-result-overlay').element;
+        results.scrollTo = vi.fn();
+        results.scrollTop = 320;
+        await assistant!.trigger('click');
+        const draft = () => panel.get<HTMLInputElement>('form input');
+        expect(draft().element.value).toBe('shoes');
+        await search!.trigger('click');
+        await flushPromises();
+        expect(panel.get('#search-result-overlay').element.scrollTop).toBe(320);
+        expect(router.currentRoute.value.fullPath).toBe(url);
+        expect(api.batch).toHaveBeenCalledTimes(1);
+        await assistant!.trigger('click');
+        await draft().setValue('shoes for running');
+        const header = wrapper.get<HTMLInputElement>('input');
+        expect(header.element.value).toBe('shoes for running');
+        expect(api.batch).toHaveBeenCalledTimes(1);
+        await search!.trigger('click');
+        await flushPromises();
+        expect(router.currentRoute.value.query).toEqual({ open: '1', term: 'shoes for running', sort: '', page: '1' });
+        expect(api.batch).toHaveBeenCalledTimes(2);
+        expect(api.batch.mock.lastCall?.[0].requests?.[0]).toMatchObject({ term: 'shoes for running', skip: 0 });
+        await assistant!.trigger('click');
+        expect(draft().element.value).toBe('shoes for running');
+        await panel.get('[aria-label="Clear draft"]').trigger('click');
+        await panel.findAll('button').find(button => button.text() === 'Back to search')!.trigger('click');
+        await flushPromises();
+        expect(header.element.value).toBe('');
+        expect(router.currentRoute.value.query.term).toBe('');
+    } finally {
+        modal.remove();
+        context.conversationalSearchEnabled = enabled;
+    }
 });
 
 describe('Reset filters', () => {

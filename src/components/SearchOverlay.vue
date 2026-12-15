@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import contextStore from '@/stores/context.store';
-import { MagnifyingGlassIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import { type ProductSearchResponse, SearchCollectionBuilder, ProductSearchBuilder, SearchTermPredictionBuilder, PersonalProductRecommendationBuilder, SearchTermBasedProductRecommendationBuilder, type ProductRecommendationResponse, type SearchTermPredictionResponse, ContentSearchBuilder, type ContentSearchResponse, type SearchTermPredictionResult, type RetailMediaResultPlacementResultEntityDisplayAd, type DisplayAdResult, type RetailMediaResultPlacementResultEntity } from '@relewise/client';
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import router from '@/router';
 import type { ProductWithType } from '@/types';
 import breakpointService from '@/services/breakpoint.service';
@@ -17,14 +17,11 @@ import { sortByBestPrice } from '@/helpers/bestPriceSearch';
 import { applyVariantRequestSettings, selectedProductPropertiesForTermSearch } from '@/helpers/productSearchRequest';
 import { routeConversationalSearch } from '@/helpers/conversationalSearchApi';
 
-const emit = defineEmits<{
-    openAssistant: [query: string];
-    closed: [];
-}>();
+import ConversationalSearchOverlay from './ConversationalSearchOverlay.vue';
 
-const props = defineProps<{
-    assistantActive?: boolean;
-}>();
+const assistant = ref<InstanceType<typeof ConversationalSearchOverlay>>();
+const assistantActive = ref(false);
+const searchInput = ref<HTMLInputElement>();
 
 enum Tabs {
     Products,
@@ -33,6 +30,11 @@ enum Tabs {
 
 const open = ref(false);
 const searchTerm = ref<string>('');
+// Preview chat edits in the header without searching on every chat keystroke.
+const visibleQuery = computed({
+    get: () => assistantActive.value ? assistant.value?.query ?? searchTerm.value : searchTerm.value,
+    set: (value: string) => { searchTerm.value = value; },
+});
 const productSearchResult = ref<ProductSearchResponse | null>(null);
 const contentRecommendationResult = ref<ContentSearchResponse | null>(null);
 const contentSearchResult = ref<ContentSearchResponse | null>(null);
@@ -48,10 +50,8 @@ const route = useRoute();
 let abortController = new AbortController();
 let intentAbortController = new AbortController();
 let intentTimer: number | undefined;
-let intentRevision = 0;
-let preserveAssistantOnRouteClose = false;
-const assistantSuggestion = ref<string | null>(null);
-const dismissedAssistantQuery = ref<string | null>(null);
+// An explicit return to search takes priority until this overlay closes.
+let preferSearch = false;
 
 const productPageSize = 40;
 const contentPageSize = 10;
@@ -59,43 +59,35 @@ const contentPageSize = 10;
 const activeTab = ref(Tabs.Products);
 
 function close() {
-    showOrHide(false);
-    emit('closed');
-}
-
-function openWithPrompt(prompt = '') {
-    searchTerm.value = prompt.trim();
-
-    if (!searchTerm.value) {
+    if (route.query.open === '1') {
+        router.push({ path: route.path, query: {} });
+    } else {
         showOrHide(false);
-        return;
     }
-
-    showOrHide(true);
-    typeAHeadSearch();
 }
 
 function switchToAssistant() {
-    const query = searchTerm.value;
-    preserveAssistantOnRouteClose = true;
-    showOrHide(false);
-    emit('openAssistant', query);
+    if (assistantActive.value) return;
+    assistant.value?.openWithPrompt(searchTerm.value);
+    assistantActive.value = true;
 }
 
-function acceptAssistantSuggestion() {
-    const query = assistantSuggestion.value ?? searchTerm.value.trim();
-    preserveAssistantOnRouteClose = true;
-    showOrHide(false);
-    emit('openAssistant', query);
+function returnToSearch() {
+    preferSearch = true;
+    searchTerm.value = visibleQuery.value;
+    assistantActive.value = false;
+    if (route.query.open !== '1' && !searchTerm.value) {
+        showOrHide(false);
+    } else {
+        typeAHeadSearch();
+    }
+    nextTick(() => searchInput.value?.focus({ preventScroll: true }));
 }
 
-function keepSearching() {
-    dismissedAssistantQuery.value = assistantSuggestion.value;
-    assistantSuggestion.value = null;
-    typeAHeadSearch();
+function resumeAssistant() {
+    showOrHide(true);
+    assistantActive.value = true;
 }
-
-defineExpose({ openWithPrompt });
 
 watch(() => ({ ...route }), (value, oldValue) => {
     if (route.query.open === '1') {
@@ -108,7 +100,7 @@ watch(() => ({ ...route }), (value, oldValue) => {
         const newFilters: Record<string, string | string[]> = { term: '', sort: '', page: '1' };
         searchParams.forEach((value, key) => {
             if (key === 'term') {
-                if (oldValue.query.open !== '1') {
+                if (oldValue?.query.open !== '1') {
                     searchTerm.value = value;
                 }
 
@@ -144,15 +136,10 @@ watch(() => ({ ...route }), (value, oldValue) => {
 
         search();
         return;
-    } else if (value.query.open !== '1' && oldValue.query.open === '1') {
-        if (preserveAssistantOnRouteClose) {
-            preserveAssistantOnRouteClose = false;
-            return;
-        }
-
-        close();
+    } else if (oldValue?.query.open === '1' || (assistantActive.value && value.path !== oldValue?.path)) {
+        showOrHide(false);
     }
-});
+}, { immediate: true });
 
 watch([breakpointService.active, contextStore.activeContextRevision], () => {
     if (route.query.open === '1')
@@ -161,6 +148,9 @@ watch([breakpointService.active, contextStore.activeContextRevision], () => {
 
 function showOrHide(show: boolean) {
     if (!show) {
+        window.clearTimeout(intentTimer);
+        intentAbortController.abort();
+        abortController.abort();
         searchTerm.value = '';
         productSearchResult.value = null;
         contentSearchResult.value = null;
@@ -169,9 +159,9 @@ function showOrHide(show: boolean) {
         predictionsList.value = [];
         filters.value = { term: '', sort: '' };
         trackedBrandId.value = null;
-        assistantSuggestion.value = null;
-        dismissedAssistantQuery.value = null;
-        router.push({ path: router.currentRoute.value.path, query: {} });
+        preferSearch = false;
+        assistantActive.value = false;
+        assistant.value?.endSearch();
     }
 
     open.value = show;
@@ -195,77 +185,39 @@ function typeAHeadSearch() {
 }
 
 function handleSearchInput(event: Event) {
-    window.clearTimeout(intentTimer);
-
-    const query = searchTerm.value.trim();
-    if (assistantSuggestion.value !== query) {
-        assistantSuggestion.value = null;
-    }
-
     typeAHeadSearch();
-
-    if ((event as InputEvent).isComposing) {
-        return;
-    }
-
-    if (props.assistantActive || !contextStore.context.value.conversationalSearchEnabled || !query || !query.includes(' ')) {
-        intentAbortController.abort();
-        return;
-    }
-
-    intentTimer = window.setTimeout(() => void routeSearchIntent(query), 150);
+    checkIntent((event as InputEvent).isComposing, false);
 }
 
-function handleSearchEnter(event: KeyboardEvent) {
-    if (event.isComposing) {
-        return;
-    }
-
-    const query = searchTerm.value.trim();
-    if (props.assistantActive || !contextStore.context.value.conversationalSearchEnabled || !query || !query.includes(' ')) {
-        return;
-    }
-
+function checkIntent(composing: boolean, immediate: boolean) {
     window.clearTimeout(intentTimer);
-    void routeSearchIntent(query);
+    intentAbortController.abort();
+    const query = searchTerm.value.trim();
+    if (composing || preferSearch || assistantActive.value || !contextStore.context.value.conversationalSearchEnabled || !query.includes(' ')) {
+        return;
+    }
+
+    if (immediate) void routeSearchIntent(query);
+    else intentTimer = window.setTimeout(() => void routeSearchIntent(query), 350);
 }
 
 async function routeSearchIntent(query: string) {
-    if (props.assistantActive) {
-        return;
-    }
-
-    const revision = ++intentRevision;
-    intentAbortController.abort();
     const controller = new AbortController();
     intentAbortController = controller;
-
     try {
-        const route = await routeConversationalSearch(
+        const intent = await routeConversationalSearch(
             contextStore.context.value.datasetId,
             contextStore.context.value.apiKey,
             query,
             controller.signal,
         );
-        if (props.assistantActive || revision !== intentRevision || query !== searchTerm.value.trim()) {
-            return;
+        // Never steal focus after the shopper has moved on to the results.
+        if (intent.mode === 'conversation' && !controller.signal.aborted && !preferSearch
+            && open.value && document.activeElement === searchInput.value && query === searchTerm.value.trim()) {
+            switchToAssistant();
         }
-
-        if (route.mode === 'conversation' && dismissedAssistantQuery.value !== query) {
-            assistantSuggestion.value = query;
-            typeAHeadSearch();
-            return;
-        }
-
-        assistantSuggestion.value = null;
-        typeAHeadSearch();
-    }
-    catch (exception) {
-        if (controller.signal.aborted) {
-            return;
-        }
-
-        typeAHeadSearch();
+    } catch {
+        // Product search remains available when the optional intent service fails.
     }
 }
 
@@ -543,15 +495,13 @@ watch(activeTab, () => {
     filters.value = { term: searchTerm.value, sort: '', open: '1', page: '1' };
 });
 
-watch(() => props.assistantActive, active => {
+watch(assistantActive, active => {
     if (!active) {
         return;
     }
 
     window.clearTimeout(intentTimer);
-    intentRevision++;
     intentAbortController.abort();
-    assistantSuggestion.value = null;
 });
 
 function trackBrandView(
@@ -569,116 +519,151 @@ function trackBrandView(
 onBeforeUnmount(() => {
     window.clearTimeout(intentTimer);
     intentAbortController.abort();
+    abortController.abort();
+    if (open.value) showOrHide(false);
 });
 
 </script>
 
 <template>
-    <div class="inline-flex overflow-hidden rounded-full w-full xl:max-w-xl relative">
-        <span class="flex items-center bg-slate-100 rounded-none px-3">
-            <MagnifyingGlassIcon class="h-6 w-6 text-slate-600" />
-        </span>
-        <input v-model="searchTerm" type="text" placeholder="Search or describe what you need..."
-            class="!rounded-r-full !shadow-none !pl-0 !bg-slate-100 !border-slate-100 focus:!border-slate-100 focus:!ring-0"
-            @input="handleSearchInput" @keydown.enter="handleSearchEnter">
-    </div>
+  <div class="relative">
+    <input
+      ref="searchInput"
+      v-model="visibleQuery"
+      type="text"
+      placeholder="Search or describe what you need..."
+      class="h-10 rounded-lg border-slate-400 py-0 pr-10 text-sm shadow-none"
+      @focus="assistantActive && returnToSearch()"
+      @input="handleSearchInput"
+      @keydown.enter="checkIntent($event.isComposing, true)"
+    >
+    <MagnifyingGlassIcon class="pointer-events-none absolute right-3 top-3 size-4" />
+  </div>
 
-    <Teleport to="#modal">
-        <div v-if="open" id="search-result-overlay" class="modal">
-            <nav class="sticky top-0 z-10 border-b border-slate-200 bg-white px-2" aria-label="Discovery mode">
-                <div class="container mx-auto flex items-center gap-2 xl:px-0">
-                    <div class="flex min-w-0" role="tablist">
-                        <button type="button" role="tab" aria-selected="true"
-                            class="flex-1 rounded-none border-b-2 border-brand-500 bg-transparent px-4 py-3 text-sm font-semibold text-brand-700 shadow-none">
-                            Search
-                        </button>
-                        <button v-if="contextStore.context.value.conversationalSearchEnabled" type="button" role="tab"
-                            aria-selected="false"
-                            class="flex-1 whitespace-nowrap rounded-none border-b-2 border-transparent bg-transparent px-4 py-3 text-sm font-semibold text-slate-600 shadow-none hover:border-slate-300 hover:text-slate-900"
-                            @click="switchToAssistant">
-                            Shopping Assistant
-                        </button>
-                    </div>
-                    <div class="grow"></div>
-                    <button type="button"
-                        class="shrink-0 rounded-full bg-transparent p-2 text-slate-500 shadow-none hover:bg-slate-100 hover:text-slate-800"
-                        title="Close" aria-label="Close search" @click="close">
-                        <XMarkIcon class="h-6 w-6" />
-                    </button>
-                </div>
-            </nav>
-            <Teleport to="#modal">
-                <Transition enter-active-class="transition duration-200 ease-out"
-                    enter-from-class="-translate-y-2 opacity-0" enter-to-class="translate-y-0 opacity-100"
-                    leave-active-class="transition duration-150 ease-in" leave-from-class="translate-y-0 opacity-100"
-                    leave-to-class="-translate-y-2 opacity-0">
-                    <section v-if="assistantSuggestion && !props.assistantActive"
-                        class="assistant-switch-prompt fixed left-1/2 z-[1003] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 overflow-y-auto rounded-2xl border border-brand-100 bg-white p-4 shadow-xl"
-                        role="dialog" aria-label="Switch to Shopping Assistant">
-                        <div class="flex items-start gap-3">
-                            <span class="rounded-full bg-brand-50 p-2 text-brand-600">
-                                <SparklesIcon class="h-5 w-5" />
-                            </span>
-                            <div class="min-w-0 flex-1">
-                                <h2 class="text-base font-semibold text-slate-900">
-                                    Want help from the Shopping Assistant?
-                                </h2>
-                                <p class="mt-1 text-sm leading-5 text-slate-600">
-                                    This looks like a shopping request. The assistant can help narrow down the right
-                                    products.
-                                </p>
-                                <div class="mt-4 flex flex-wrap justify-end gap-2">
-                                    <button type="button"
-                                        class="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-none hover:bg-slate-50"
-                                        @click="keepSearching">
-                                        Keep searching
-                                    </button>
-                                    <button type="button"
-                                        class="rounded-full bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
-                                        @click="acceptAssistantSuggestion">
-                                        Use Shopping Assistant
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </section>
-                </Transition>
-            </Teleport>
-            <div v-if="productSearchResult || contentSearchResult" class="container mx-auto pb-10 px-2 xl:px-0">
-                <div v-if="contextStore.context.value.contentSearch && !route.query.brandName"
-                    class="mb-6 flex border-b border-slate-200">
-                    <div :class="(activeTab == Tabs.Products ? 'border-b-2 border-solid border-brand-500' : '') + ' text-black rounded-t cursor-pointer w-36 h-10 flex items-center justify-center text-center'"
-                        @click="() => activeTab = Tabs.Products">
-                        Products ({{ productSearchResult?.hits }})
-                    </div>
-                    <div :class="(activeTab == Tabs.Content ? 'border-b-2 border-solid border-brand-500' : '') + ' text-black rounded-t cursor-pointer w-36 h-10 flex items-center justify-center text-center'"
-                        @click="() => activeTab = Tabs.Content">
-                        Content ({{ contentSearchResult?.hits }})
-                    </div>
-                </div>
-
-                <ProductSearchOverlayResult v-if="activeTab === Tabs.Products
-                    && productSearchResult" v-model:sort="filters.sort!" :page-size="productPageSize"
-                    :term="filters.term ?? ''" :product-search-result="productSearchResult"
-                    :content-recommendation-result="contentRecommendationResult"
-                    :no-result-product-recommendations="noResultProductRecommendations"
-                    :no-result-product-recommendations-title="noResultProductRecommendationsTitle" :products="products"
-                    :predictions-list="predictionsList" :filters="filters" :right-side="rightSide"
-                    @search-for="searchFor" @search="persistInUrl" />
-                <ContentSearchOverlayResult v-else-if="activeTab === Tabs.Content
-                    && contextStore.context.value.contentSearch
-                    && contentSearchResult" v-model:sort="filters.sort!" :content-search-result="contentSearchResult"
-                    :page-size="contentPageSize" :term="filters.term ?? ''" :predictions-list="predictionsList"
-                    :filters="filters" @search-for="searchFor" @search="persistInUrl" />
-            </div>
+  <Teleport to="#modal">
+    <div
+      v-show="open"
+      class="modal grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)]"
+      @keydown.esc="assistantActive && returnToSearch()"
+    >
+      <nav
+        class="shrink-0 border-b border-slate-200 bg-white"
+        aria-label="Discovery mode"
+      >
+        <div class="container mx-auto flex items-center gap-1 px-2 xl:px-0">
+          <div
+            class="flex min-w-0"
+            role="tablist"
+          >
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="!assistantActive"
+              class="mode-tab"
+              @click="returnToSearch"
+            >
+              Search
+            </button>
+            <button
+              v-if="contextStore.context.value.conversationalSearchEnabled"
+              type="button"
+              role="tab"
+              :aria-selected="assistantActive"
+              class="mode-tab"
+              @click="switchToAssistant"
+            >
+              <span class="sm:hidden">Assistant</span>
+              <span class="hidden sm:inline">Shopping Assistant</span>
+            </button>
+          </div>
+          <div class="grow" />
+          <button
+            type="button"
+            class="shrink-0 rounded-full bg-transparent p-2 text-slate-500 shadow-none hover:bg-slate-100 hover:text-slate-800"
+            title="Close"
+            :aria-label="assistantActive ? 'Close shopping assistant' : 'Close search'"
+            @click="close"
+          >
+            <XMarkIcon class="size-6" />
+          </button>
         </div>
-    </Teleport>
+      </nav>
+      <ConversationalSearchOverlay
+        v-if="contextStore.context.value.conversationalSearchEnabled"
+        ref="assistant"
+        :active="assistantActive"
+        @resume="resumeAssistant"
+        @back="returnToSearch"
+      />
+      <div
+        v-if="open"
+        id="search-result-overlay"
+        :inert="assistantActive || undefined"
+        class="col-start-1 row-start-2 min-h-0 overflow-y-auto"
+      >
+        <div
+          v-if="productSearchResult || contentSearchResult"
+          class="container mx-auto pb-10 px-2 xl:px-0"
+        >
+          <div
+            v-if="contextStore.context.value.contentSearch && !route.query.brandName"
+            class="mb-6 flex border-b border-slate-200"
+          >
+            <div
+              :class="(activeTab == Tabs.Products ? 'border-b-2 border-solid border-brand-500' : '') + ' text-black rounded-t cursor-pointer w-36 h-10 flex items-center justify-center text-center'"
+              @click="() => activeTab = Tabs.Products"
+            >
+              Products ({{ productSearchResult?.hits }})
+            </div>
+            <div
+              :class="(activeTab == Tabs.Content ? 'border-b-2 border-solid border-brand-500' : '') + ' text-black rounded-t cursor-pointer w-36 h-10 flex items-center justify-center text-center'"
+              @click="() => activeTab = Tabs.Content"
+            >
+              Content ({{ contentSearchResult?.hits }})
+            </div>
+          </div>
+
+          <ProductSearchOverlayResult
+            v-if="activeTab === Tabs.Products
+              && productSearchResult"
+            v-model:sort="filters.sort!"
+            :page-size="productPageSize"
+            :term="filters.term ?? ''"
+            :product-search-result="productSearchResult"
+            :content-recommendation-result="contentRecommendationResult"
+            :no-result-product-recommendations="noResultProductRecommendations"
+            :no-result-product-recommendations-title="noResultProductRecommendationsTitle"
+            :products="products"
+            :predictions-list="predictionsList"
+            :filters="filters"
+            :right-side="rightSide"
+            @search-for="searchFor"
+            @search="persistInUrl"
+          />
+          <ContentSearchOverlayResult
+            v-else-if="activeTab === Tabs.Content
+              && contextStore.context.value.contentSearch
+              && contentSearchResult"
+            v-model:sort="filters.sort!"
+            :content-search-result="contentSearchResult"
+            :page-size="contentPageSize"
+            :term="filters.term ?? ''"
+            :predictions-list="predictionsList"
+            :filters="filters"
+            @search-for="searchFor"
+            @search="persistInUrl"
+          />
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>
 
-<style scoped lang="scss">
-.assistant-switch-prompt {
-    max-height: calc(100dvh - var(--header-height, 132px) - 5rem);
-    top: calc(var(--header-height, 132px) + 4rem);
+<style scoped>
+@reference "../styling/index.css";
+
+.mode-tab {
+    @apply flex items-center gap-2 whitespace-nowrap rounded-none border-b-2 border-transparent bg-transparent px-2 py-3 font-medium text-slate-600 shadow-none transition-colors hover:text-slate-900 aria-selected:border-brand-500 aria-selected:text-brand-link sm:px-4;
 }
 
 .modal {
@@ -686,7 +671,7 @@ onBeforeUnmount(() => {
     height: calc(100% - var(--header-height, 132px) + 1px);
     isolation: isolate;
     left: 0;
-    overflow-y: auto;
+    overflow: hidden;
     position: fixed;
     top: calc(var(--header-height, 132px) - 1px);
     width: 100%;

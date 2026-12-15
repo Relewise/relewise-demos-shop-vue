@@ -3,7 +3,6 @@ import contextStore from '@/stores/context.store';
 import { PopularBrandsRecommendationBuilder, type BrandRecommendationResponse } from '@relewise/client';
 import { ref } from 'vue';
 import { ChevronRightIcon } from '@heroicons/vue/24/outline';
-import OnSaleSlider from '@/components/OnSaleSlider.vue';
 import HeroBanner from '@/components/HeroBanner.vue';
 import PopularCategories from '@/components/PopularCategories.vue';
 
@@ -35,22 +34,25 @@ async function recommend() {
 
     <div
       v-if="isConfigured"
-      class="scrollbar"
       style="background-color: #e9effb;"
     >
       <div class="waves" />
       <div class="container mx-auto py-10">
-        <h2 class="text-3xl font-semibold mb-3 text-center">
-          Most popular products right now.
-        </h2>
-        <div class="w-full overflow-x-auto pb-2">
-          <relewise-popular-products
-            class="flex flex-row gap-3"
-            :displayed-at-location="defaultSettings.displayedAtLocation"
-            :number-of-recommendations="contextStore.numberOfProductsToRecommend"
-            :since-minutes-ago="contextStore.getRecommendationsSinceMinutesAgo()"
-          />
-        </div>
+        <relewise-popular-products
+          :since-minutes-ago="contextStore.getRecommendationsSinceMinutesAgo()"
+          slider
+          slider-controls
+          slider-markers
+          :displayed-at-location="contextStore.defaultSettings.displayedAtLocation"
+          :number-of-recommendations="contextStore.numberOfProductsToRecommend"
+        >
+          <h2
+            slot="before-results"
+            class="text-3xl font-semibold text-center"
+          >
+            Most popular products right now.
+          </h2>
+        </relewise-popular-products>
       </div>
       <div class="reverse-waves" />
     </div>
@@ -88,9 +90,23 @@ async function recommend() {
       </div>
     </div>
 
-    <template v-if="isConfigured">
-      <OnSaleSlider />
-    </template>
+    <relewise-popular-products
+      v-if="isConfigured"
+      target="on-sale"
+      class="container mx-auto"
+      slider
+      slider-controls
+      slider-markers
+      :displayed-at-location="contextStore.defaultSettings.displayedAtLocation"
+      :number-of-recommendations="contextStore.numberOfProductsToRecommend"
+    >
+      <h2
+        slot="before-results"
+        class="text-3xl font-semibold text-center"
+      >
+        On sale right now
+      </h2>
+    </relewise-popular-products>
   </main>
 </template>
 

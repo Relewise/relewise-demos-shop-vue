@@ -23,6 +23,8 @@ export default defineConfigWithVueTs(
             'prefer-promise-reject-errors': 'off',
             'space-before-function-paren': ['error', 'never'],
             'vue/no-v-html': 'off',
+            // Relewise custom elements use native named slots, not Vue slots.
+            'vue/no-deprecated-slot-attribute': ['error', { ignoreParents: ['/^relewise-/'] }],
             'vue/multi-word-component-names': 'off',
             'vue/require-default-prop': 'off',
             'vue/no-parsing-error': 'off',
