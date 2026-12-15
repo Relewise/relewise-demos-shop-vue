@@ -239,6 +239,39 @@ describe('Reset filters', () => {
         expect(resetButton(wrapper)).toBeUndefined();
     });
 
+    it('restores the filtered category page on Back, Forward and reload', async() => {
+        api.searchProductCategories.mockResolvedValue({ results: [{ categoryId: 'boots' }] });
+        api.searchProducts.mockResolvedValue({ hits: 48, results: [] });
+        const firstPage = '/category/boots?sort=SalesPriceDesc&Brand=trail';
+        await router.push(firstPage);
+        const mountCategory = () => mount(Category, { global: { plugins: [router], stubs: { Breadcrumb: true } } });
+        wrapper = mountCategory();
+        await flushPromises();
+
+        await wrapper.findAll('button').find(button => button.text() === 'Next')!.trigger('click');
+        await flushPromises();
+        expect(router.currentRoute.value.fullPath).toBe(firstPage + '&page=2');
+        expect(wrapper.text()).toContain('Showing 41 - 48 of 48 products');
+
+        router.back();
+        await vi.waitFor(() => expect(wrapper?.text()).toContain('Showing 1 - 40 of 48 products'));
+        expect(router.currentRoute.value.fullPath).toBe(firstPage);
+        router.forward();
+        await vi.waitFor(() => expect(wrapper?.text()).toContain('Showing 41 - 48 of 48 products'));
+
+        const url = router.currentRoute.value.fullPath;
+        wrapper.unmount();
+        await router.replace('/');
+        await router.push(url);
+        wrapper = mountCategory();
+        await flushPromises();
+        expect(wrapper.get('select').element.value).toBe('SalesPriceDesc');
+        expect(wrapper.text()).toContain('Showing 41 - 48 of 48 products');
+        await reset(wrapper);
+        expect(router.currentRoute.value.query).toEqual({ sort: 'SalesPriceDesc' });
+        expect(api.searchProducts.mock.calls.map(([request]) => request.skip)).toEqual([0, 40, 0, 40, 40, 0]);
+    });
+
     it('recovers a category listing with an empty facet response', async() => {
         api.searchProductCategories.mockResolvedValue({ results: [{ categoryId: 'outdoor', displayName: 'Outdoor' }] });
         api.searchProducts.mockResolvedValueOnce({ ...noProducts, facets: { items: [] } }).mockResolvedValue(withProducts);
