@@ -135,7 +135,7 @@ export interface ConversationalSearchRoute {
     elapsedMs: number;
 }
 
-const conversationalSearchApiBaseUrl = 'https://cdn.relewise.com/relewisedemoshop-1131137e-b167-48e2-90a4-e7981e0dc391/production';
+const conversationalSearchApiBaseUrl = 'https://relewise-demos-shop-api-dwbbhvevgrg7b7gg.westeurope-01.azurewebsites.net';
 const apiBaseUrl = (import.meta.env.VITE_CONVERSATIONAL_SEARCH_API_BASE_URL as string | undefined)?.replace(/\/$/, '')
     ?? conversationalSearchApiBaseUrl;
 
@@ -167,7 +167,7 @@ export async function streamConversationalSearch(
     receive: (event: AgUiEvent) => void,
     abortSignal?: AbortSignal,
 ) {
-    const response = await fetch(`${apiBaseUrl}/api/${datasetId}/conversational-search/v2`, {
+    const response = await fetch(`${apiBaseUrl}/api/${datasetId}/conversational-search`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
