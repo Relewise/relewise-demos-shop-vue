@@ -15,8 +15,7 @@ export default defineConfig({
             {
                 template: {
                     compilerOptions: {
-                        // treat <relewise-*> and <app-*> as custom elements
-                        isCustomElement: (tag) => tag.startsWith('relewise-') || tag.startsWith('app-'),
+                        isCustomElement: (tag) => tag.startsWith('relewise-') || tag.startsWith('app-') || tag === 'product-and-variant-id',
                     },
                 },
             },

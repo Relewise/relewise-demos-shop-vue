@@ -1,4 +1,5 @@
 import { withContractPricing } from '@/helpers/contractPricing';
+import { withVariantPricing } from '@/helpers/productPricing';
 import contextStore from '@/stores/context.store';
 import { findImage } from '@/helpers/imageHelper';
 import { formatPrice } from '@/plugins/formatting';
@@ -11,8 +12,14 @@ export const WebComponentProductTemplate = (
     placeholder?: string,
 ) => {
     const pricing = contextStore.pricingContext;
-    const product = withContractPricing(rawProduct, pricing);
+    const product = pricing ? withContractPricing(rawProduct, pricing) : withVariantPricing(rawProduct);
     if (pricing && product.salesPrice == null) return html``;
+    const displayName = product.displayName?.trim() || product.productId;
+    const price = formatPrice(product.salesPrice);
+    const originalPrice = price && product.listPrice != null && product.salesPrice != null && product.listPrice > product.salesPrice
+        ? formatPrice(product.listPrice)
+        : '';
+
     let path = `/product/${product.productId}`;
 
     if (product.variant?.variantId) {
@@ -22,7 +29,8 @@ export const WebComponentProductTemplate = (
     return html`
         <style>
             a {
-                width: 250px;
+                width: 100%;
+                box-sizing: border-box;
                 padding: 8px;
                 text-decoration: none;
                 color: inherit;
@@ -40,12 +48,13 @@ export const WebComponentProductTemplate = (
             }
 
             .product-link {
-                display: flex; 
-                overflow: hidden; 
-                position: relative; 
-
-                flex-direction: column; 
-                background-color: #ffffff; 
+                display: flex;
+                flex-direction: column;
+                height: 100%;
+                overflow: hidden;
+                position: relative;
+                background-color: #fff;
+                text-align: left;
             }
 
             .image-container {
@@ -53,10 +62,10 @@ export const WebComponentProductTemplate = (
                 overflow: hidden; 
                 position: relative; 
                 justify-content: center; 
-                height: 275px;
+                height: clamp(9rem, 23vw, 17.1875rem);
             }
             .image-container:after {
-                height: 275px;
+                height: clamp(9rem, 23vw, 17.1875rem);
                 background-image: radial-gradient(ellipse, #bcb6b300, hsla(20, 6%, 72%, .125) 70%);
                 bottom: 0;
                 content: "";
@@ -66,7 +75,7 @@ export const WebComponentProductTemplate = (
                 top: 0;}
 
             .image {
-                object-fit: cover;
+                object-fit: contain;
             }
 
             app-image-with-fallback {
@@ -111,49 +120,47 @@ export const WebComponentProductTemplate = (
                 background-color: #000; 
             }
 
-            .padding {
-                margin-top: 0.25rem; 
-            }
-
-            .text-left {
-                text-align: left;
-            }
-
             .brand {
+                margin-top: 0.5rem;
+                height: 1.25rem;
+                line-height: 1.25rem;
                 color: #71717a;
                 font-size: 0.875rem;
-                line-height: 1.25rem; 
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
             }
 
             .display-name {
-                height: 43px; 
-                font-weight: 600; 
-                letter-spacing: -0.025em; 
-                line-height: 1.25rem; 
+                margin: 0;
+                font-weight: 600;
+                letter-spacing: -0.025em;
+                line-height: 1.25rem;
                 font-size: 18px;
-                margin-top: 0.0rem;
-                margin-bottom: 0;
-                text-overflow: ellipsis;
+                display: -webkit-box;
+                -webkit-box-orient: vertical;
+                -webkit-line-clamp: 2;
                 overflow: hidden;
             }
 
             .price-container {
-                display: flex; 
-                margin-top: 0; 
-                justify-content: space-between; 
-                align-items: center; 
+                display: flex;
+                flex-wrap: wrap;
+                align-items: baseline;
+                gap: 0.25rem;
+                margin-top: auto;
+                padding-top: 0.5rem;
             }
 
             .sales-price {
                 color: #000;
-                margin-right: 0.25rem; 
                 font-size: 1.125rem;
-                line-height: 1.75rem; 
-                font-weight: 600; 
-                line-height: 1; 
+                line-height: 1.5rem;
+                font-weight: 600;
             }
-            
+
             .list-price {
+                line-height: 1.25rem;
                 text-decoration: line-through; 
             }
         </style>
@@ -163,27 +170,21 @@ export const WebComponentProductTemplate = (
                 <app-image-with-fallback
                     .src=${findImage(product)}
                     .fallback=${placeholder}
-                    .alt=${product.displayName ?? ''}
+                    .alt=${displayName}
                     image-class="image"
                     placeholder-class="image-placeholder"
                 ></app-image-with-fallback>
-                ${product.salesPrice !== product.listPrice && product.listPrice !== null && product.listPrice !== undefined ? html`<span class="on-sale">ON SALE</span>` : html``}
+                ${originalPrice ? html`<span class="on-sale">ON SALE</span>` : html``}
                 ${product.data && product.data.SoldOut && product.data.SoldOut.value === 'true' ? html`<span class="sold-out">SOLD OUT</span>` : html``}
             </div>
-            <div class="padding">
-                <div class="text-left">
-                    ${product.brand ? html`<span class="brand">${product.brand.displayName}</span>` : ''}
-                    <h5 class="display-name">
-                        ${product.displayName}
-                    </h5>
-                </div>
+            <span class="brand">${product.brand?.displayName ?? ''}</span>
+            <h5 class="display-name">${displayName}</h5>
+            ${price ? html`
                 <div class="price-container">
-                    <p>
-                        <span class="sales-price">${formatPrice(product.salesPrice)}</span>
-                        ${product.salesPrice !== product.listPrice && product.listPrice !== null && product.listPrice !== undefined ? html`<span class="list-price">${formatPrice(product.listPrice)}</span>` : ''}
-                    </p>
+                    <span class="sales-price">${price}</span>
+                    ${originalPrice ? html`<span class="list-price">${originalPrice}</span>` : ''}
                 </div>
-            </div>
+            ` : ''}
         </a>
     `;
 };

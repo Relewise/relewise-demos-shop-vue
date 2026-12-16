@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { BuildingOffice2Icon, ChevronDownIcon, HeartIcon, MagnifyingGlassIcon, ShoppingBagIcon, UserCircleIcon } from '@heroicons/vue/24/outline';
-import { computed, ref, type ComponentPublicInstance, type PropType } from 'vue';
+import { computed, ref, type PropType } from 'vue';
 import SearchOverlay from '../components/SearchOverlay.vue';
-import ConversationalSearchOverlay from '@/components/ConversationalSearchOverlay.vue';
 import type { NavigationItem } from '@/App.vue';
 import SideMenu from '@/components/SideMenu.vue';
 import Popover from '@/components/Popover.vue';
@@ -11,22 +10,19 @@ import SessionCockpit from '@/components/SessionCockpit.vue';
 import StorefrontLogo from '@/components/StorefrontLogo.vue';
 import contextStore from '@/stores/context.store';
 import { formatCompanyDetails, formatUserDetails, getSelectedUser, getSelectedUserLabel } from '@/helpers/contextSummary';
-import { useHeaderInteraction } from '@/composables/useHeaderInteraction';
+import { useResizeObserver } from '@vueuse/core';
 
 defineProps({
     logoUrl: String,
     lineItemsCount: { type: Number, required: true },
-    hasChildCategories: { type: Boolean, required: true },
     mainCategories: { type: Object as PropType<NavigationItem[]>, required: true },
 });
 
-const { open, headerElement, headerHeight, handleMouseOver, handleMouseLeave } = useHeaderInteraction();
-const productSearch = ref<ComponentPublicInstance<{ openWithPrompt: (prompt?: string) => void }> | null>(null);
-const assistantActive = ref(false);
-const conversationalSearch = ref<ComponentPublicInstance<{
-    openWithPrompt: (prompt: string) => void;
-    resetConversation: () => void;
-}> | null>(null);
+const headerElement = ref<HTMLElement | null>(null);
+// Search and chat are teleported outside the header.
+useResizeObserver(headerElement, ([entry]) => {
+    document.documentElement.style.setProperty('--header-height', `${Math.ceil(entry.target.getBoundingClientRect().height)}px`);
+});
 const hasActiveDataset = computed(() => contextStore.hasActiveDataset.value);
 const currentUsers = computed(() => contextStore.context.value?.users ?? []);
 const activeUserLabel = computed(() => {
@@ -39,310 +35,123 @@ const activeUserDetails = computed(() => formatUserDetails(activeUser.value));
 const hasSelectedCompany = computed(() => !!contextStore.selectedCompany.value);
 const activeCompanyLabel = computed(() => contextStore.selectedCompany.value?.id ?? '');
 const activeCompanyDetails = computed(() => formatCompanyDetails(contextStore.selectedCompany.value));
-
-function openConversationalSearch(query: string) {
-    assistantActive.value = true;
-    conversationalSearch.value?.openWithPrompt(query);
-}
-
-function openProductSearch(query: string) {
-    assistantActive.value = false;
-    productSearch.value?.openWithPrompt(query);
-}
-
-function closeConversationalSearch() {
-    assistantActive.value = false;
-}
-
-function resetConversationalSearch() {
-    conversationalSearch.value?.resetConversation();
-}
 </script>
 
 <template>
   <header
     ref="headerElement"
-    class="border-b border-solid border-slate-100 bg-white"
-    :style="{ '--header-height': `${headerHeight}px` }"
-    @mouseleave="handleMouseLeave"
+    class="border-b border-slate-200 bg-white text-slate-900"
   >
-    <div class="container mx-auto px-2 xl:p-0">
-      <div
-        class="flex items-center gap-2 py-2"
-        @mouseover="handleMouseLeave"
-      >
-        <div class="flex items-center">
-          <div class="xl:hidden">
-            <SideMenu :main-categories="mainCategories" />
-          </div>
-          <RouterLink
-            to="/"
-            class="font-semibold text-2xl uppercase text-black leading-normal block hover:opacity-70 transitions ease-in-out delay-150"
+    <div class="bg-slate-800 text-xs text-slate-200">
+      <div class="container mx-auto flex justify-end px-2 xl:px-0">
+        <Popover
+          v-if="hasActiveDataset"
+          placement="bottom-end"
+          popper-class="context-switcher-popover"
+        >
+          <button
+            type="button"
+            class="flex h-8 max-w-[calc(100vw-2rem)] items-center gap-2 bg-transparent p-0 font-normal text-xs text-inherit shadow-none hover:text-white focus-visible:outline-white sm:gap-4"
           >
-            <StorefrontLogo
-              :logo-url="logoUrl"
-              image-class="h-10 max-w-[min(28vw,16rem)] object-contain object-left"
-            />
-          </RouterLink>
-        </div>
-        <div class="ml-0 flex min-w-0 flex-1 items-center gap-2">
-          <div
-            v-if="hasActiveDataset"
-            class="flex min-w-0 flex-1 items-center gap-1 xl:items-center xl:gap-2"
-          >
-            <div class="min-w-0 flex-1">
-              <SearchOverlay
-                ref="productSearch"
-                :assistant-active="assistantActive"
-                @open-assistant="openConversationalSearch"
-                @closed="resetConversationalSearch"
-              />
-            </div>
-            <ConversationalSearchOverlay
-              v-if="contextStore.context.value.conversationalSearchEnabled"
-              ref="conversationalSearch"
-              @open-search="openProductSearch"
-              @closed="closeConversationalSearch"
-              @resumed="assistantActive = true"
-            />
-          </div>
-          <div
-            v-else
-            class="relative inline-flex flex-1 overflow-hidden rounded-full"
-          >
-            <span class="flex items-center bg-slate-100 rounded-none px-3">
-              <MagnifyingGlassIcon class="h-6 w-6 text-slate-400" />
-            </span>
-            <input
-              type="text"
-              placeholder="Search..."
-              disabled
-              class="!rounded-r-full !shadow-none !pl-0 !bg-slate-100 !border-slate-100 !text-slate-400 cursor-not-allowed focus:!border-slate-100 focus:!ring-0"
-            >
-          </div>
-        </div>
-        <div class="ml-auto flex items-center gap-6">
-          <div class="shrink-0">
-            <Popover
-              v-if="hasActiveDataset"
-              placement="bottom-end"
-            >
-              <div
-                class="hidden cursor-pointer items-center gap-4 rounded-lg bg-slate-100 px-4 py-3 text-slate-800 hover:bg-slate-200 xl:flex"
-              >
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <div
-                      class="max-w-[12rem] truncate font-medium text-sm"
-                      :title="contextStore.context.value.displayName || ''"
-                    >
-                      {{ contextStore.context.value.displayName }}
-                    </div>
-                    <span class="inline-flex items-center rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
-                      {{ contextStore.language.value }} / {{ contextStore.currencyCode.value }}
-                    </span>
-                    <span
-                      class="inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide"
-                      :class="contextStore.tracking.value.enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-white text-slate-600'"
-                    >
-                      <span
-                        class="mr-1.5 inline-block h-1.5 w-1.5 rounded-full"
-                        :class="contextStore.tracking.value.enabled ? 'bg-emerald-500' : 'bg-slate-400'"
-                      />
-                      {{ contextStore.tracking.value.enabled ? 'Tracking on' : 'Tracking off' }}
-                    </span>
-                  </div>
-                  <div class="mt-1 text-xs">
-                    <div class="flex items-center gap-2">
-                      <span
-                        class="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600"
-                        :title="activeUserDetails"
-                      >
-                        <UserCircleIcon class="h-3.5 w-3.5 shrink-0" />
-                        <span class="max-w-[10rem] truncate">User: {{ activeUserLabel }}</span>
-                      </span>
-                      <span
-                        v-if="hasSelectedCompany"
-                        class="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600"
-                        :title="activeCompanyDetails"
-                      >
-                        <BuildingOffice2Icon class="h-3.5 w-3.5 shrink-0" />
-                        <span class="max-w-[10rem] truncate">Company: {{ activeCompanyLabel }}</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <ChevronDownIcon class="h-4" />
-              </div>
-              <template #content>
-                <div class="w-96">
-                  <ContextSwitcher />
-                </div>
-              </template>
-            </Popover>
-            <div
-              v-else
-              class="hidden xl:flex items-center rounded-lg bg-slate-100 px-4 py-3 text-slate-500 opacity-75 cursor-not-allowed"
-            >
-              <div class="min-w-0">
-                <div class="font-medium text-sm">
-                  No dataset configured
-                </div>
-                <div class="mt-1 text-xs text-slate-500">
-                  Configure in Settings
-                </div>
-              </div>
-            </div>
-          </div>
-          <SessionCockpit v-if="hasActiveDataset" />
-          <component
-            :is="hasActiveDataset ? 'RouterLink' : 'div'"
-            :to="hasActiveDataset ? '/favorites' : undefined"
-            class="relative flex flex-col items-center"
-            :class="hasActiveDataset ? 'text-slate-600' : 'text-slate-300 cursor-not-allowed'"
-          >
-            <HeartIcon class="h-8 w-8" />
-            <span class="text-[9px] mt-1 font-bold">FAVORITES</span>
-          </component>
-          <component
-            :is="hasActiveDataset ? 'RouterLink' : 'div'"
-            :to="hasActiveDataset ? '/cart' : undefined"
-            class="relative flex flex-col items-center"
-            :class="hasActiveDataset ? 'text-slate-600' : 'text-slate-300 cursor-not-allowed'"
-          >
-            <ShoppingBagIcon class="h-8 w-8" />
-            <span class="text-[9px] mt-1 font-bold">CART</span>
             <span
-              v-if="hasActiveDataset && lineItemsCount > 0"
-              class="absolute -right-1.5 -top-1.5 leading-none inline-flex items-center justify-center h-5 w-5 pb-0.5 bg-brand-700 rounded-full text-white font-bold text-[11px]"
-            >
-              {{ lineItemsCount }}
+              class="max-w-64 truncate font-medium text-white"
+              :title="contextStore.context.value.displayName ?? undefined"
+            >{{ contextStore.context.value.displayName }}</span>
+            <span class="shrink-0 border-l border-white/20 pl-2 uppercase sm:pl-4">{{ contextStore.language.value }} / {{ contextStore.currencyCode.value }}</span>
+            <span class="hidden shrink-0 items-center gap-1.5 sm:flex">
+              <span
+                class="size-1.5 rounded-full"
+                :class="contextStore.tracking.value.enabled ? 'bg-emerald-400' : 'bg-slate-400'"
+              />
+              {{ contextStore.tracking.value.enabled ? 'Tracking on' : 'Tracking off' }}
             </span>
-          </component>
+            <span
+              class="hidden min-w-0 items-center gap-1.5 border-l border-white/20 pl-4 md:flex"
+              :title="activeUserDetails"
+            >
+              <UserCircleIcon class="size-4 shrink-0" />
+              <span class="max-w-40 truncate">User: {{ activeUserLabel }}</span>
+            </span>
+            <span
+              v-if="hasSelectedCompany"
+              class="hidden min-w-0 items-center gap-1.5 md:flex"
+              :title="activeCompanyDetails"
+            >
+              <BuildingOffice2Icon class="size-4 shrink-0" />
+              <span class="max-w-40 truncate">Company: {{ activeCompanyLabel }}</span>
+            </span>
+            <ChevronDownIcon class="size-3.5 shrink-0" />
+          </button>
+          <template #content>
+            <div class="max-h-[80dvh] w-96 max-w-[90vw] overflow-y-auto">
+              <ContextSwitcher />
+            </div>
+          </template>
+        </Popover>
+        <RouterLink
+          v-else
+          to="/settings"
+          class="flex h-8 items-center gap-2 text-inherit hover:text-white"
+        >
+          No dataset configured <span class="underline underline-offset-2">Configure in Settings</span>
+        </RouterLink>
+      </div>
+    </div>
+    <div class="container mx-auto grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 px-2 py-3 md:grid-cols-[auto_1fr_auto] md:gap-x-6 md:py-4 lg:grid-cols-[1fr_minmax(0,40rem)_1fr] xl:px-0">
+      <div class="flex min-w-0 items-center gap-2 sm:gap-5 md:min-w-max">
+        <SideMenu :main-categories="mainCategories" />
+        <RouterLink
+          to="/"
+          class="min-w-0 hover:opacity-75"
+        >
+          <StorefrontLogo
+            :logo-url="logoUrl"
+            image-class="h-[30px] w-auto max-w-full object-contain object-left sm:max-w-44"
+          />
+        </RouterLink>
+      </div>
+      <div class="order-last col-span-2 min-w-0 md:order-none md:col-span-1">
+        <SearchOverlay v-if="hasActiveDataset" />
+        <div
+          v-else
+          class="relative"
+        >
+          <input
+            type="text"
+            placeholder="Search..."
+            disabled
+            class="h-10 rounded-lg py-0 pr-10 text-sm shadow-none"
+          >
+          <MagnifyingGlassIcon class="absolute right-3 top-3 size-4 text-slate-400" />
         </div>
       </div>
-      <nav class="hidden xl:block">
-        <ul class="flex w-full gap-2">
-          <ul
-            v-if="hasActiveDataset && (hasChildCategories || contextStore.context.value.shoppertainmentEnabled)"
-            class="flex overflow-y-auto scrollable-element"
+      <div class="flex items-center justify-self-end gap-1 text-xs sm:gap-5 xl:gap-8">
+        <SessionCockpit v-if="hasActiveDataset" />
+        <component
+          :is="hasActiveDataset ? 'RouterLink' : 'div'"
+          :to="hasActiveDataset ? '/favorites' : undefined"
+          class="flex size-10 flex-col items-center justify-center sm:w-14"
+          :class="hasActiveDataset ? 'text-slate-900 hover:text-brand-link' : 'text-slate-400 cursor-not-allowed'"
+        >
+          <HeartIcon class="size-6 stroke-[1.25]" />
+          <span class="sr-only sm:not-sr-only">Favorites</span>
+        </component>
+        <component
+          :is="hasActiveDataset ? 'RouterLink' : 'div'"
+          :to="hasActiveDataset ? '/cart' : undefined"
+          class="relative flex size-10 flex-col items-center justify-center sm:w-14"
+          :class="hasActiveDataset ? 'text-slate-900 hover:text-brand-link' : 'text-slate-400 cursor-not-allowed'"
+        >
+          <ShoppingBagIcon class="size-6 stroke-[1.25]" />
+          <span class="sr-only sm:not-sr-only">Cart</span>
+          <span
+            v-if="hasActiveDataset && lineItemsCount > 0"
+            class="absolute -top-1 left-1/2 ml-1 rounded-full bg-brand-700 px-1 text-[11px] leading-4 text-white"
           >
-            <li
-              v-for="category in mainCategories"
-              :key="category.id ?? ''"
-              class="inline-flex relative pr-5"
-            >
-              <RouterLink
-                :to="{ name: 'category', params: { id: category.id } }"
-                class="flex items-center font-semibold uppercase py-3 leading-none text-md text-slate-700 hover:text-brand-700 whitespace-nowrap hover:text-brand-link transitions ease-in-out delay-150 cursor-pointer"
-                @mouseover="handleMouseOver(category.id)"
-              >
-                {{ category.category.displayName ?? category.category.categoryId }}
-                <ChevronDownIcon class="ml-2 mt-1 inline-block h-3 text-slade-500" />
-              </RouterLink>
-              <div
-                v-if="open === category.id"
-                to="#navigationmodal"
-              >
-                <div
-                  class="navigationmodal"
-                  @mouseover="handleMouseOver(category.id)"
-                >
-                  <div class="bg-white overflow-x-auto modalcontent pb-10">
-                    <div class="container mx-auto">
-                      <h4 class="my-4 text-xl -mx-1">
-                        <RouterLink
-                          :to="{ name: 'category', params: { id: category.id } }"
-                          class="text-slate-900 hover:underline"
-                          @click="handleMouseLeave"
-                        >
-                          {{ category.category.displayName ?? category.category.categoryId }}
-                        </RouterLink>
-                      </h4>
-                      <ul
-                        v-if="category.children.length > 0"
-                        class="text-base z-10 list-none grid grid-cols-2 mb-3 -mx-1"
-                      >
-                        <li
-                          v-for="child in category.children"
-                          :key="child.category.categoryId ?? ''"
-                          class="text-sm block"
-                        >
-                          <RouterLink
-                            :to="{ name: 'sub-category', params: { parent: category.id, id: child.category.categoryId } }"
-                            class="block py-2 rounded cursor-pointer hover:underline text-gray-700"
-                            @click="handleMouseLeave"
-                          >
-                            {{ child.category.displayName }}
-                          </RouterLink>
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
-                  <div
-                    class="backdrop"
-                    @mouseenter="handleMouseLeave"
-                  />
-                </div>
-              </div>
-            </li>
-            <li
-              v-if="contextStore.context.value.shoppertainmentEnabled"
-              class="inline-flex relative pr-5"
-            >
-              <RouterLink
-                to="/feed"
-                class="flex items-center font-semibold uppercase py-3 leading-none text-md text-slate-700 hover:text-brand-700 whitespace-nowrap hover:text-brand-link transitions ease-in-out delay-150 cursor-pointer"
-              >
-                Shoppertainment
-              </RouterLink>
-            </li>
-          </ul>
-          <ul v-else-if="hasActiveDataset && mainCategories.length > 0">
-            <div
-              class="font-semibold uppercase py-3 leading-none text-lg text-slate-700 whitespace-nowrap hover:text-brand-link transitions ease-in-out delay-150 cursor-pointer"
-              @mouseover="handleMouseOver('1')"
-            >
-              Categories
-            </div>
-            <div
-              v-if="open === '1'"
-              to="#navigationmodal"
-            >
-              <div class="navigationmodal">
-                <div class="bg-white overflow-x-auto mb-5 modalcontent">
-                  <div class="container mx-auto">
-                    <ul class="text-base z-10 max-h-96 list-none grid grid-cols-4 mb-3">
-                      <li
-                        v-for="category in mainCategories"
-                        :key="category.id ?? ''"
-                        class="text-sm block"
-                      >
-                        <RouterLink
-                          :to="{ name: 'category', params: { id: category.id } }"
-                          class="block px-2 py-1 rounded cursor-pointer hover:bg-gray-100 text-gray-700"
-                          @click="() => {
-                            open = null;
-                            handleMouseLeave();
-                          }"
-                        >
-                          {{ category.category.displayName }}
-                        </RouterLink>
-                      </li>
-                    </ul>
-                  </div>
-                </div>
-                <div
-                  class="backdrop"
-                  @mouseenter="handleMouseLeave"
-                />
-              </div>
-            </div>
-          </ul>
-          <li v-else />
-          <li class="flex-grow" />
-        </ul>
-      </nav>
+            {{ lineItemsCount }}
+          </span>
+        </component>
+      </div>
     </div>
   </header>
 </template>

@@ -118,10 +118,9 @@ async function applyContextChanges() {
 
 <template>
   <div class="flex flex-col">
-    <div class="bg-gray-100 px-2 py-2 font-semibold">
+    <div class="bg-slate-800 px-2 py-2 font-semibold text-white">
       Switch Context
     </div>
-    <hr class="my-0 p-0">
     <div class="flex flex-col gap-4 p-2">
       <div class="flex-grow">
         <InputSelect

@@ -35,14 +35,14 @@ async function close() {
   <button
     ref="trigger"
     type="button"
-    class="relative flex shrink-0 flex-col items-center rounded-none bg-transparent p-0 text-base font-normal text-slate-600 shadow-none aria-expanded:text-brand-700"
+    class="flex size-10 shrink-0 flex-col items-center justify-center bg-transparent p-0 text-xs font-normal text-slate-900 shadow-none hover:text-brand-link sm:w-14 aria-expanded:text-brand-700"
     aria-label="Session cockpit"
     :aria-expanded="sessionCockpit.open"
     aria-controls="session-cockpit"
     @click="toggle"
   >
-    <ChartBarIcon class="h-8 w-8" />
-    <span class="mt-1 text-[9px] font-bold">COCKPIT</span>
+    <ChartBarIcon class="size-6 stroke-[1.25]" />
+    <span class="sr-only sm:not-sr-only">Cockpit</span>
   </button>
 
   <Teleport to="body">

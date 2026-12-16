@@ -38,56 +38,43 @@
           </div>
         </div>
       </div>
-      <div
-        v-if="productRecommendations
-          && productRecommendations.recommendations
-          && productRecommendations.recommendations.length > 0"
-        class="scrollbar mt-16"
+      <relewise-products-viewed-after-viewing-content
+        :key="content.contentId"
+        :content-id="content.contentId"
+        slider
+        slider-controls
+        slider-markers
+        :displayed-at-location="contextStore.defaultSettings.displayedAtLocation"
+        :number-of-recommendations="contextStore.numberOfProductsToRecommend"
       >
-        <h2 class="text-2xl font-semibold mb-3">
+        <h2
+          slot="before-results"
+          class="mt-16 text-2xl font-semibold"
+        >
           Products viewed after viewing content
         </h2>
-        <div class="w-full overflow-x-scroll">
-          <div class="flex flex-row gap-6">
-            <div
-              v-for="(product, pIndex) in productRecommendations?.recommendations ?? []"
-              :key="pIndex"
-              class="min-w-[250px] pb-3"
-            >
-              <ProductTile :product="product" />
-            </div>
-          </div>
-        </div>
-      </div>
+      </relewise-products-viewed-after-viewing-content>
     </div>
   </div>
 </template>
 
 <script lang="ts" setup>
 import contextStore from '@/stores/context.store';
-import { ContentSearchBuilder, ProductsViewedAfterViewingContentBuilder, type CategoryNameAndIdResult, type ContentResult, type ProductRecommendationResponse } from '@relewise/client';
+import { ContentSearchBuilder, type CategoryNameAndIdResult, type ContentResult } from '@relewise/client';
 import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import Breadcrumb from '../components/Breadcrumb.vue';
 import Image from '../components/Image.vue';
-import { globalProductRecommendationFilters } from '@/stores/globalProductFilters';
-import ProductTile from '../components/ProductTile.vue';
 import trackingService from '@/services/tracking.service';
 import { findImage } from '@/helpers/imageHelper';
 import ContentSentimentButtons from '@/components/ContentSentimentButtons.vue';
 
-const contentId = ref<string>('');
 const content = ref<ContentResult | null | undefined>(null);
 const route = useRoute();
 const breadcrumb = ref<CategoryNameAndIdResult[] | undefined>();
-const recommender = contextStore.getRecommender();
-
-const productRecommendations = ref<ProductRecommendationResponse | undefined>(undefined);
 async function init() {
     const id = route.params.id;
     if (id && !Array.isArray(id)) {
-        contentId.value = id;
-
         trackingService.trackContentView(id);
 
         const request = new ContentSearchBuilder(contextStore.defaultSettings)
@@ -102,24 +89,7 @@ async function init() {
             // Taking the first path on the product to render the breadcrumb
             breadcrumb.value = content.value?.categoryPaths[0]?.pathFromRoot ?? [];
         }
-
-        await recommend();
     }
-}
-
-async function recommend() {
-    const request = new ProductsViewedAfterViewingContentBuilder(contextStore.defaultSettings)
-        .setSelectedProductProperties(contextStore.selectedProductProperties)
-        .setSelectedVariantProperties({ allData: true })
-        .setNumberOfRecommendations(contextStore.numberOfProductsToRecommend)
-        .setContentId(contentId.value)
-        .filters(builder => globalProductRecommendationFilters(builder))
-        .build();
-
-    const response: ProductRecommendationResponse | undefined = await recommender.recommendProductsViewedAfterViewingContent(request);
-    contextStore.assertApiCall(response);
-
-    productRecommendations.value = response;
 }
 
 init();

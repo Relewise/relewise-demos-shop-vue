@@ -224,37 +224,42 @@
     >
       <SimilarProductsRecommendation :product="product" />
     </div>
-    <relewise-product-recommendation-batcher v-else-if="product">
-      <div class="mb-16 scrollbar">
-        <h2 class="text-2xl mb-2 font-semibold">
+    <relewise-product-recommendation-batcher
+      v-else-if="product"
+      :key="JSON.stringify([productId, variantId])"
+    >
+      <relewise-purchased-with-product
+        :product-id="productId"
+        :variant-id="variantId"
+        slider
+        slider-controls
+        slider-markers
+        :displayed-at-location="contextStore.defaultSettings.displayedAtLocation"
+        :number-of-recommendations="contextStore.numberOfProductsToRecommend"
+      >
+        <h2
+          slot="before-results"
+          class="text-2xl font-semibold"
+        >
           Purchased with the product
         </h2>
-        <div class="w-full overflow-x-scroll">
-          <relewise-purchased-with-product
-            :key="productId"
-            class="flex flex-row gap-3"
-            :number-of-recommendations="contextStore.numberOfProductsToRecommend"
-            :displayed-at-location="defaultSettings.displayedAtLocation"
-            :product-id="productId"
-            :variant-id="variantId"
-          />
-        </div>
-      </div>
-      <div class="scrollbar">
-        <h2 class="text-2xl mb-2 font-semibold">
+      </relewise-purchased-with-product>
+      <relewise-products-viewed-after-viewing-product
+        :product-id="productId"
+        :variant-id="variantId"
+        slider
+        slider-controls
+        slider-markers
+        :displayed-at-location="contextStore.defaultSettings.displayedAtLocation"
+        :number-of-recommendations="contextStore.numberOfProductsToRecommend"
+      >
+        <h2
+          slot="before-results"
+          class="text-2xl font-semibold mt-16"
+        >
           Products viewed after viewing the product
         </h2>
-        <div class="w-full overflow-x-scroll">
-          <relewise-products-viewed-after-viewing-product
-            :key="productId"
-            class="flex flex-row gap-3"
-            :number-of-recommendations="contextStore.numberOfProductsToRecommend"
-            :displayed-at-location="defaultSettings.displayedAtLocation"
-            :product-id="productId"
-            :variant-id="variantId"
-          />
-        </div>
-      </div>
+      </relewise-products-viewed-after-viewing-product>
     </relewise-product-recommendation-batcher>
 
 
@@ -322,7 +327,6 @@ const loadFailed = ref(false);
 // Retry reruns the existing loader and its stale-response guard without changing the URL.
 const retryAttempt = ref(0);
 const language = contextStore.language;
-const defaultSettings = contextStore.defaultSettings;
 const dataDimensionKeys = computed(() => contextStore.context.value.variantDimensionKeys ?? []);
 const variantSelection = computed(() => getVariantSelection(variants.value, dataDimensionKeys.value, variantId.value ?? undefined, language.value));
 const hasVariantDimensions = computed(() => variantSelection.value.groups.length > 0 || dataDimensionKeys.value.length > 0);

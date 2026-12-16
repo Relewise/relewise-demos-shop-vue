@@ -1,6 +1,6 @@
 import { WebComponentProductTemplate } from '@/components/WebComponentProductTemplate';
 import { initializeRelewiseUI } from '@relewise/web-components';
-import { Recommender, Searcher, Tracker, type SelectedProductPropertiesSettings, type User } from '@relewise/client';
+import { DataValueFactory, Recommender, Searcher, Tracker, type SelectedProductPropertiesSettings, type User } from '@relewise/client';
 import type { IDataset } from '@/stores/context.store';
 import { globalProductRecommendationFilters } from '@/stores/globalProductFilters';
 
@@ -52,7 +52,7 @@ export function initializeWebComponentsForDataset({
             },
             selectedPropertiesSettings: {
                 product: selectedProductProperties,
-                variant: { allData: true },
+                variant: { allData: true, pricing: true },
             },
             templates: {
                 product: (product, extensions) => {
@@ -62,6 +62,27 @@ export function initializeWebComponentsForDataset({
             filters: {
                 product(builder) {
                     globalProductRecommendationFilters(builder);
+                },
+            },
+            targets: {
+                recommendationTargets(builder) {
+                    builder.add({
+                        target: 'on-sale',
+                        configuration: {
+                            filters: filters => filters.addProductDataFilter('OnSale', c => c.addEqualsCondition(DataValueFactory.string('true'))),
+                        },
+                    });
+                    builder.add({
+                        target: 'cart-b2b',
+                        configuration: {
+                            filters: filters => filters.addProductCategoryIdFilter('ImmediateParent', ['3_5']),
+                            relevanceModifiers(modifiers) {
+                                if (user.company?.id) {
+                                    modifiers.addProductRecentlyPurchasedByCompanyRelevanceModifier(86400, [user.company.id], 10);
+                                }
+                            },
+                        },
+                    });
                 },
             },
             userEngagement: {

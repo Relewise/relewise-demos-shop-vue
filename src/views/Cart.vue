@@ -214,148 +214,60 @@
       </div>
     </div>
 
-    <div
-      v-if="result"
-      class="scrollbar mt-8"
+    <component
+      :is="recommendationTag"
+      :key="JSON.stringify(cartProductIds)"
+      :target="isB2B ? 'cart-b2b' : undefined"
+      slider
+      slider-controls
+      slider-markers
+      :number-of-recommendations="contextStore.numberOfProductsToRecommend"
+      :displayed-at-location="contextStore.defaultSettings.displayedAtLocation"
     >
-      <h2 class="text-2xl font-semibold mb-3">
-        {{ recommendationTitle }}
+      <!-- eslint-disable vue/no-deprecated-slot-attribute -- All cart modes render native Relewise elements. -->
+      <h2
+        slot="before-results"
+        class="mt-8 text-2xl font-semibold"
+      >
+        {{ isEmpty && !isB2B ? 'Recommended for you' : 'People also buy' }}
       </h2>
-      <div class="w-full overflow-x-scroll">
-        <div class="flex flex-row gap-6">
-          <div
-            v-for="(product, pIndex) in result?.recommendations ?? []"
-            :key="pIndex"
-            class="min-w-[250px] pb-3"
-          >
-            <ProductTile :product="product" />
-          </div>
-        </div>
-      </div>
-    </div>
+      <!-- eslint-enable vue/no-deprecated-slot-attribute -->
+      <product-and-variant-id
+        v-for="id in cartProductIds"
+        :key="id"
+        :product-id="id"
+      />
+    </component>
   </div>
 </template>
 
 <script lang="ts" setup>
 import Breadcrumb from '@/components/Breadcrumb.vue';
-import ProductTile from '../components/ProductTile.vue';
-import { computed, ref, watch } from 'vue';
-import { PersonalProductRecommendationBuilder, PopularProductsBuilder, PurchasedWithMultipleProductsBuilder, type ProductRecommendationResponse } from '@relewise/client';
+import { computed, ref } from 'vue';
 import contextStore from '@/stores/context.store';
 import basketService, { type ILineItem, lineTotal } from '@/services/basket.service';
 import { hasDisplayPrice } from '@/plugins/formatting';
 import trackingService from '@/services/tracking.service';
 import Image from '@/components/Image.vue';
-import { globalProductRecommendationFilters } from '@/stores/globalProductFilters';
 import router from '@/router';
 import { ShoppingBagIcon, TrashIcon } from '@heroicons/vue/24/outline';
 
-type RecommendationMode = 'b2b' | 'personal' | 'purchased-with-multiple';
-type RecommendationSnapshot = {
-    mode: RecommendationMode;
-    selectedUserIndex?: number;
-    selectedCompanyId?: string;
-    productIds: string[];
-}
-
-const result = ref<ProductRecommendationResponse | undefined>(undefined);
-const recommendationTitle = ref('People also buy');
-const recommender = contextStore.getRecommender();
 const model = ref(basketService.model);
 const isEmpty = computed(() => !basketService.hasItems.value);
 const canPlaceOrder = computed(() => contextStore.tracking.value.enabled);
 const isPlacingOrder = ref(false);
-const previousRecommendationSnapshot = ref<RecommendationSnapshot | null>(null);
 const cartTotal = basketService.subtotal;
 const itemCount = basketService.itemsCount;
 const placeOrderDisabledMessage = 'To place a demo order, enable tracking in the demo shop context.';
-const recommendationMode = computed<RecommendationMode>(() => {
-    if (contextStore.user.value.classifications?.channel === 'B2B'
-        && contextStore.context.value.B2bRecommendations) {
-        return 'b2b';
-    }
-
-    if (isEmpty.value) {
-        return 'personal';
-    }
-
-    return 'purchased-with-multiple';
+const isB2B = computed(() => contextStore.user.value.classifications?.channel === 'B2B'
+    && contextStore.context.value.B2bRecommendations);
+const recommendationTag = computed(() => {
+    if (isB2B.value) return 'relewise-popular-products';
+    return isEmpty.value ? 'relewise-personal-products' : 'relewise-purchased-with-multiple-products';
 });
 
-async function refreshRecommendations() {
-    if (recommendationMode.value === 'b2b') {
-        await recommendB2BPopularProducts();
-    } else if (recommendationMode.value === 'personal') {
-        await recommendPersonalProducts();
-    } else {
-        await recommendPurchasedWithMultipleProducts();
-    }
-}
-
-watch(() => contextStore.activeContextRevision.value, () => {
-    void refreshRecommendationsIfNeeded();
-});
-
-void refreshRecommendationsIfNeeded({ force: true });
-
-async function recommendB2BPopularProducts() {
-    const request = new PopularProductsBuilder(contextStore.defaultSettings)
-        .setSelectedProductProperties(contextStore.selectedProductProperties)
-        .setSelectedVariantProperties({ allData: true })
-        .setNumberOfRecommendations(contextStore.numberOfProductsToRecommend)
-        .relevanceModifiers(modifier => {
-            if (contextStore.user.value.company?.id) {
-                modifier.addProductRecentlyPurchasedByCompanyRelevanceModifier(86400, [contextStore.user.value.company.id], 10);
-            }
-        })
-        .filters(builder => {
-            globalProductRecommendationFilters(builder);
-            builder.addProductCategoryIdFilter('ImmediateParent', ['3_5']);
-        })
-        .build();
-
-    const response: ProductRecommendationResponse | undefined = await recommender.recommendPopularProducts(request);
-    contextStore.assertApiCall(response);
-
-    recommendationTitle.value = 'People also buy';
-    result.value = response;
-}
-
-async function recommendPurchasedWithMultipleProducts() {
-    const request = new PurchasedWithMultipleProductsBuilder(contextStore.defaultSettings)
-        .setSelectedProductProperties(contextStore.selectedProductProperties)
-        .setSelectedVariantProperties({ allData: true })
-        .setNumberOfRecommendations(contextStore.numberOfProductsToRecommend)
-        .addProducts(basketService.model.value.lineItems
-            .filter(item => item.product.productId)
-            .map(item => ({
-                productId: item.product.productId as string,
-            })),
-        )
-        .filters(builder => globalProductRecommendationFilters(builder))
-        .build();
-
-    const response: ProductRecommendationResponse | undefined = await recommender.recommendPurchasedWithMultipleProducts(request);
-    contextStore.assertApiCall(response);
-
-    recommendationTitle.value = 'People also buy';
-    result.value = response;
-}
-
-async function recommendPersonalProducts() {
-    const request = new PersonalProductRecommendationBuilder(contextStore.defaultSettings)
-        .setSelectedProductProperties(contextStore.selectedProductProperties)
-        .setSelectedVariantProperties({ allData: true })
-        .setNumberOfRecommendations(contextStore.numberOfProductsToRecommend)
-        .filters(builder => globalProductRecommendationFilters(builder))
-        .build();
-
-    const response: ProductRecommendationResponse | undefined = await recommender.recommendPersonalProducts(request);
-    contextStore.assertApiCall(response);
-
-    recommendationTitle.value = 'Recommended for you';
-    result.value = response;
-}
+// The component reads its product IDs on connection. Only remount when the set changes.
+const cartProductIds = computed(() => isB2B.value ? [] : getCartProductIds());
 
 function lineItemKey(item: ILineItem) {
     const { productId, variant } = item.product;
@@ -391,43 +303,6 @@ function getCartProductIds() {
     }
 
     return [...productIds].sort();
-}
-
-function createRecommendationSnapshot(): RecommendationSnapshot {
-    return {
-        mode: recommendationMode.value,
-        selectedUserIndex: contextStore.selectedUserIndex.value,
-        selectedCompanyId: contextStore.selectedCompanyId.value || undefined,
-        productIds: recommendationMode.value === 'purchased-with-multiple' ? getCartProductIds() : [],
-    };
-}
-
-function recommendationSnapshotChanged(
-    previousSnapshot: RecommendationSnapshot | null,
-    nextSnapshot: RecommendationSnapshot,
-) {
-    if (!previousSnapshot) {
-        return true;
-    }
-
-    if (previousSnapshot.mode !== nextSnapshot.mode
-        || previousSnapshot.selectedUserIndex !== nextSnapshot.selectedUserIndex
-        || previousSnapshot.selectedCompanyId !== nextSnapshot.selectedCompanyId
-        || previousSnapshot.productIds.length !== nextSnapshot.productIds.length) {
-        return true;
-    }
-
-    return previousSnapshot.productIds.some((productId, index) => productId !== nextSnapshot.productIds[index]);
-}
-
-async function refreshRecommendationsIfNeeded({ force = false }: { force?: boolean } = {}) {
-    const nextSnapshot = createRecommendationSnapshot();
-    if (!force && !recommendationSnapshotChanged(previousRecommendationSnapshot.value, nextSnapshot)) {
-        return;
-    }
-
-    await refreshRecommendations();
-    previousRecommendationSnapshot.value = nextSnapshot;
 }
 
 function setLineItemQuantity(item: ILineItem, event: Event) {
@@ -472,7 +347,6 @@ function applyCartQuantityChange(item: ILineItem, quantityDelta: number) {
 
 function refreshCartState() {
     trackingService.trackCart(basketService.model.value.lineItems);
-    void refreshRecommendationsIfNeeded();
 }
 
 async function checkout() {
